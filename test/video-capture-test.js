@@ -1,6 +1,6 @@
 // 验证 screengrab.exe：能不能截到「浏览器解码的视频」画面
 // 这是自绘毛玻璃的生死线 —— 如果 GDI 对视频返回黑板，整个方案就得退回系统亚克力
-// 用法：electron.exe test/video-capture-test.js [视频路径]
+// 用法：electron.exe test/video-capture-test.js <视频路径>
 const { app, BrowserWindow, screen } = require('electron');
 const { spawn, spawnSync } = require('child_process');
 const path = require('path');
@@ -9,7 +9,11 @@ const os = require('os');
 
 const ROOT = path.resolve(__dirname, '..');
 const EXE = path.join(ROOT, 'native', 'screengrab.exe');
-const video = process.argv[2] || '<视频路径>';
+const video = process.argv[2];
+if (!video) {
+  console.error('用法: electron.exe test/video-capture-test.js <视频路径>');
+  process.exit(2);
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
