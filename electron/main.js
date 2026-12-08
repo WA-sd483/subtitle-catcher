@@ -16,7 +16,7 @@ const { fork } = require('child_process');
 
 const config = require('./config');
 const { listWindows, pickTopWindow, AudioCapture } = require('./audio');
-const { translate, translateStream, SRC_MAP } = require('./translate');
+const { translateStream, SRC_MAP } = require('./translate');
 const models = require('./models');
 const glass = require('./glass');
 const bgfeed = require('./bgfeed');
@@ -24,9 +24,9 @@ const bgfeed = require('./bgfeed');
 // 面板和字幕条各有一份抓屏供给（同一个助手，两个矩形、两份 cfg）
 const subFeed = bgfeed.createFeed('sub');
 
-// 面板的毛玻璃改为「自绘」：截屏回填 + 高斯模糊
-// （系统亚克力在浅色主题下自带一层奶白罩，且透明度不可调，所以弃用）
-// 模糊 10px、白度 10% 是定稿值，写在 renderer/panel/panel.css 里，不开放调节
+// 两个窗口的毛玻璃都是「自绘」：抓屏 → canvas 高斯模糊 → 贴回，最后盖一层白色 tint。
+// （系统亚克力在浅色主题下自带一层奶白罩，且模糊半径和透明度都不可调，所以弃用）
+// 模糊半径与白度由面板里的两个滑块控制，默认 10px / 10%，取值见 electron/config.js
 
 const DEMO = process.argv.includes('--demo'); // 开发自检：自动展开并塞一句字幕
 // 排查开关：截图/录屏时用（内容保护会让面板对任何抓屏隐身，这里自己也抓不到）
@@ -66,23 +66,6 @@ const iconCache = new Map(); // exe 路径 -> 图标 dataURL（只缓存取过�
 let panelIgnoring = null; // null = 还没设过；true = 鼠标穿透中
 let edgeArmed = false; // 鼠标是否「从屏幕最上边」进入过收起条
 let edgeTimer = null;
-
-// ---------------------------------------------------------------- 系统材质
-// 只有字幕条还在用系统亚克力；面板改成自绘模糊后不再碰这套接口
-
-function applyGlass(win, argb) {
-  if (!win || win.isDestroyed()) return;
-  try {
-    win.setBackgroundMaterial('acrylic');
-  } catch (e) {}
-}
-
-function removeGlass(win) {
-  if (!win || win.isDestroyed()) return;
-  try {
-    win.setBackgroundMaterial('none');
-  } catch (e) {}
-}
 
 // ---------------------------------------------------------------- 圆角形状
 // 字幕条要连背景材质一起裁，所以形状得落在窗口区域上（Windows 的窗口区域只能是
@@ -188,7 +171,7 @@ function createPanel() {
   });
 
   panelWin.setAlwaysOnTop(true, 'screen-saver');
-  // Windows 默认最小窗口高度约 38px，会顶掉收起态的 30px，这里显式放开
+  // Windows 默认最小窗口高度约 38px —— 正好等于收起态高度，边界上还是会被系统顶回去，显式放开
   try {
     panelWin.setMinimumSize(1, 1);
   } catch (e) {}
@@ -268,7 +251,7 @@ async function warmupPanel() {
 }
 
 // 背景快照的抓取区域固定按「完全展开」的尺寸算。
-// 这样窗口从 212×38 长到 468×H 的过程中，只是把同一张模糊图多露出来一点：
+// 这样窗口从 468×38 长到 468×H 的过程中，只是把同一张模糊图多露出来一点：
 // 不换帧、不重采样、不重新跑滤镜 —— 整个动画期间背景一直是糊的，也不会突变。
 function feedRect() {
   const d = displayForPanel();
@@ -618,7 +601,6 @@ let lastError = '';
 let currentSource = null;
 let history = [];
 let chain = Promise.resolve();
-let droppedWhileBusy = 0;
 
 function forkWorker() {
   const child = fork(path.join(__dirname, 'asr-worker.js'), [], {
@@ -1164,17 +1146,6 @@ function registerIpc() {
     return { state };
   });
 
-  ipcMain.handle('ui:test-translate', async () => {
-    const s = config.get();
-    const r = await translate('This is a subtitle test.', {
-      sourceLang: 'en',
-      targetLang: s.targetLang,
-      settings: s,
-      history: [],
-    });
-    return r;
-  });
-
   ipcMain.handle('ui:download-models', async (e) => {
     const r = await models.download((p) => {
       if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('ui:download', p);
@@ -1183,27 +1154,8 @@ function registerIpc() {
     return r;
   });
 
-  ipcMain.handle('ui:quit', () => {
-    quitApp();
-    return true;
-  });
-
-  ipcMain.handle('ui:hide-subtitle', () => {
-    if (subWin) subWin.webContents.send('sub:clear');
-    return true;
-  });
-
-  // 字幕窗口回调
+  // 字幕窗口回调（拖动位置由 subWin 的 moved 事件处理，不走渲染层）
   ipcMain.on('sub:resize', (_e, { w, h }) => positionSubtitle(w, h));
-  ipcMain.on('sub:moved', () => {
-    if (!subWin || subWin.isDestroyed()) return;
-    const b = subWin.getBounds();
-    const d = screen.getPrimaryDisplay();
-    const cx = Math.max(0, Math.min(1, (b.x + b.width / 2 - d.workArea.x) / d.workArea.width));
-    const offsetY = Math.round(d.workArea.y + d.workArea.height - (b.y + b.height));
-    config.set({ subtitleXCenter: cx, subtitleOffsetY: offsetY });
-  });
-  ipcMain.on('sub:want-open-panel', () => setExpanded(true));
 }
 
 function styleOf(c) {

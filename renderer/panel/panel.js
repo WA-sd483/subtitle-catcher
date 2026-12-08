@@ -352,17 +352,6 @@ function initControls() {
   });
 }
 
-function flash(el, text, cls) {
-  el.className = 'testout ' + (cls || '');
-  el.textContent = text;
-  setTimeout(() => {
-    if (el.textContent === text) {
-      el.textContent = '';
-      el.className = 'testout';
-    }
-  }, 2200);
-}
-
 function reportHeight() {
   const header = document.querySelector('header');
   const body = document.querySelector('.body');
@@ -628,9 +617,6 @@ api.onBgPad((p) => {
   s.setProperty('--feed-w', feedCssW + 'px');
   s.setProperty('--feed-h', p.h + p.t + p.b + 'px');
   syncBx();
-});
-api.onExpanded(() => {
-  /* 展开状态由 ui:morph 驱动，这里不再做额外预取 */
 });
 // 主进程判定「鼠标贴到屏幕最上边」之后通知过来：收起态靠它开关悬停毛玻璃
 api.onHoverState((v) => {

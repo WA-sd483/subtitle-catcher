@@ -62,16 +62,25 @@ npm start
 ## 目录结构
 
 ```
-native/audiocap.cpp      原生助手：窗口枚举 + 进程级音频捕获 + 毛玻璃/圆角
-native/screengrab.cpp    原生助手：只抓面板背后那一小块屏幕（GDI，降到 1/4 分辨率）
-electron/main.js         窗口体系、托盘、管线调度、形变动画的主进程侧
-electron/bgfeed.js       背景快照供给：喂 cfg、起进程、给出帧文件路径
+native/audiocap.cpp      原生助手：窗口枚举 + 进程级音频捕获 + DWM 圆角
+native/screengrab.cpp    原生助手：只抓窗口背后那一小块屏幕（GDI，降到 1/4 分辨率）
+electron/main.js         主进程：启动、托盘、IPC 入口、窗口体系与形变调度
+electron/config.js       配置持久化（userData/config.json，API Key 走 safeStorage）
+electron/audio.js        窗口枚举 + 进程级音频捕获的封装
 electron/asr-worker.js   独立进程跑 VAD + SenseVoice（不阻塞界面）
-electron/translate.js    DeepSeek / OpenAI 兼容翻译
+electron/translate.js    DeepSeek / OpenAI 兼容翻译（含 SSE 流式）
 electron/models.js       模型定位与下载
-electron/glass.js        面板窗口的系统材质（字幕条已改成自绘，不再走这里）
+electron/glass.js        只负责给窗口设 DWM 圆角（毛玻璃已改自绘）
+electron/bgfeed.js       背景快照供给：喂 cfg、起进程、给出帧文件路径
+electron/preload-panel.js     面板预加载：暴露 window.api
+electron/preload-subtitle.js  字幕预加载：暴露 window.sub
 renderer/panel           展开面板（音频来源下拉、语言、样式、设置、毛玻璃层）
-renderer/subtitle        字幕层（自适应尺寸、穿透/拖动）
+renderer/subtitle        字幕层（自适应尺寸、穿透/拖动/流式宽度冻结）
+scripts/start.js         启动器（清掉 ELECTRON_RUN_AS_NODE 再拉起 Electron）
+scripts/demo.js          全部 --demo-* 自检逻辑
+scripts/selftest.js      一键自检入口（npm run selftest）
+scripts/build-native.js  编译 native/ 下的两个 exe
+test/                    需要单独跑的验证脚本（抓音、识别、翻译、流式耗时）
 ```
 
 ## 已知限制
@@ -94,28 +103,39 @@ renderer/subtitle        字幕层（自适应尺寸、穿透/拖动）
 ## 开发自检
 
 ```bash
-node test/capture-test.js       # 抓 TTS 进程音频，验证进程级捕获
-node test/asr-test.js           # 用抓到的音频跑 VAD + 识别
-node test/translate-test.js     # 用本地假接口验证翻译层（含 500 重试）
-npm run dev                     # 展开面板 + 塞一句示例字幕
+npm test                        # 翻译层单测（本地假接口，不需要 Key，纯 Node）
+npm run selftest                # 一键跑 7 条界面/管线自检，逐条判定通过与否（约 1 分钟）
+npm run selftest -- --demo-fade # 只跑其中一条
+```
 
-# 面板外观/动画的定点自检（都会往 docs/ 写图）
-node scripts/start.js --demo --demo-twice     # 连开合三次，对比首次/T 后续展开的帧间隔
-node scripts/start.js --demo --demo-morph     # 收起悬停、展开中、稳定后各抓一张 + 圆角放大 3 倍
-node scripts/start.js --demo --demo-shot      # 悬停态、质感滑块 0/满、字号 24/64 的字幕窗口
-node scripts/start.js --demo --demo-audit     # 排版审计：有哪些元素的文字被裁 + 右上角状态字放大 4 倍
-node scripts/start.js --demo --demo-hover     # 边缘触发的确定性验证（注入假光标坐标，打印 armed/ignore）
+`selftest` 覆盖：字幕淡出、流式宽度冻结、收起态边缘触发、形变帧率、排版审计、
+字幕自绘玻璃、识别进程崩溃后重建。它们跑的就是 `scripts/demo.js` 里对应的 `--demo-*`。
+
+需要真实音频源的几条（要有一个正在出声的程序）：
+
+```bash
 node scripts/start.js --demo --demo-asr <pid> --demo-restart
                                               # 抓指定进程音频跑完整链路，中途停止再启动一次
-                                              # （第二次启动拿不到 format 是「超时」的老 bug）
 node scripts/start.js --demo --demo-asr <pid> --demo-music
                                               # 音乐模式开关：打印切换前后的 VAD 参数
-node scripts/start.js --demo --demo-subglass  # 字幕条自绘玻璃：默认/糊满/全透明各抓一张
-node scripts/start.js --demo --demo-fade      # 字幕淡出：显示 → 静音 4.6s 后应清空 → 再显示 → 停止立刻清空
-                                              # （连玻璃层的 opacity 一起打印，确认没留下空的毛玻璃块）
-node scripts/start.js --demo --demo-stream    # 流式译文逐字追加：打印每一步的字幕条宽高，
-                                              # 流式期间宽度必须是一个值，定稿后才收窄
+node test/capture-test.js       # 抓 TTS 进程音频，验证进程级捕获
+node test/asr-test.js           # 用抓到的音频跑 VAD + 识别
 electron test/stream-test.js    # 用真 Key 量流式翻译的首字与总耗时（对比非流式）
+```
+
+外观抓图（都往 `docs/` 写 PNG，生成后自己看）：
+
+```bash
+node scripts/start.js --demo --demo-twice     # 连开合三次，对比首次/后续展开的帧间隔
+node scripts/start.js --demo --demo-morph     # 收起悬停、展开中、稳定后各抓一张 + 圆角放大 3 倍
+node scripts/start.js --demo --demo-shot      # 悬停态、质感滑块 0/满、字号 24/64 的字幕窗口
+node scripts/start.js --demo --demo-audit     # 排版审计：哪些元素被裁 + 右上角状态字放大 4 倍
+node scripts/start.js --demo --demo-menu      # 打开音频来源下拉并抓图
+node scripts/start.js --demo --demo-hover     # 边缘触发（注入假光标坐标，打印 armed/ignore）
+node scripts/start.js --demo --demo-subglass  # 字幕条自绘玻璃：默认/糊满/全透明各抓一张
+node scripts/start.js --demo --demo-fade      # 淡出：显示 → 静音 4.6s 清空 → 再显示 → 停止立刻清空
+node scripts/start.js --demo --demo-stream    # 流式逐字追加：打印每一步的宽高，验证宽度被钉住
+node scripts/start.js --demo --demo-worker    # 识别进程：ready 晚到不改状态 / 崩溃后能重建
 ```
 
 面板相关的实验脚本（都要用 electron 跑）：

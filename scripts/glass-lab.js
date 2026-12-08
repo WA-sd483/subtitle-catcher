@@ -5,7 +5,6 @@ const { app, BrowserWindow, desktopCapturer, screen, nativeTheme } = require('el
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const glass = require('../electron/glass');
 
 const OUT = path.resolve(__dirname, '..', 'docs');
 const W = 468;
@@ -104,11 +103,10 @@ app.whenReady().then(async () => {
   await sleep(600);
 
   for (const m of MODES) {
-    // 每种模式前彻底复位
+    // 每种模式前彻底复位（系统材质归零即可 —— 自绘那几种本来就是纯 canvas）
     try {
       win.setBackgroundMaterial('none');
     } catch (e) {}
-    glass.clearGlass(win);
     await sleep(200);
 
     if (m.kind === 'system') {

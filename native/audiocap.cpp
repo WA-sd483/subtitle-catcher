@@ -71,65 +71,7 @@ static std::string JsonEscape(const std::string& s) {
   return o;
 }
 
-// ---------------------------------------------------------------- 窗口毛玻璃（可调透明度）
-
-// SetWindowCompositionAttribute 是未公开接口，但 Win11 上仍可用，
-// 相比系统亚克力（着色过重、几乎不透明），它能自定义模糊与底色透明度。
-enum ACCENT_STATE : DWORD {
-  ACCENT_DISABLED = 0,
-  ACCENT_ENABLE_GRADIENT = 1,
-  ACCENT_ENABLE_TRANSPARENTGRADIENT = 2,
-  ACCENT_ENABLE_BLURBEHIND = 3,
-  ACCENT_ENABLE_ACRYLICBLURBEHIND = 4,
-};
-
-struct ACCENT_POLICY {
-  DWORD AccentState;
-  DWORD AccentFlags;
-  DWORD GradientColor; // ABGR
-  DWORD AnimationId;
-};
-
-struct WINDOWCOMPOSITIONATTRIBDATA {
-  DWORD Attrib;
-  PVOID pvData;
-  SIZE_T cbData;
-};
-
-static const DWORD WCA_ACCENT_POLICY = 19;
-
-static int ApplyGlass(HWND hwnd, DWORD argb, bool enable, DWORD state = ACCENT_ENABLE_ACRYLICBLURBEHIND) {
-  HMODULE user32 = GetModuleHandleW(L"user32.dll");
-  if (!user32) return 20;
-  auto fn = (BOOL(WINAPI*)(HWND, WINDOWCOMPOSITIONATTRIBDATA*))GetProcAddress(
-      user32, "SetWindowCompositionAttribute");
-  if (!fn) {
-    fprintf(stderr, "no SetWindowCompositionAttribute\n");
-    return 21;
-  }
-
-  ACCENT_POLICY policy{};
-  policy.AccentState = enable ? state : ACCENT_DISABLED;
-  policy.AccentFlags = 2;
-  // ABGR: 输入为 AARRGGBB
-  DWORD a = (argb >> 24) & 0xFF;
-  DWORD r = (argb >> 16) & 0xFF;
-  DWORD g = (argb >> 8) & 0xFF;
-  DWORD b = argb & 0xFF;
-  policy.GradientColor = (a << 24) | (b << 16) | (g << 8) | r;
-  policy.AnimationId = 0;
-
-  WINDOWCOMPOSITIONATTRIBDATA data{};
-  data.Attrib = WCA_ACCENT_POLICY;
-  data.pvData = &policy;
-  data.cbData = sizeof(policy);
-
-  if (!fn(hwnd, &data)) {
-    fprintf(stderr, "SetWindowCompositionAttribute failed: %lu\n", GetLastError());
-    return 22;
-  }
-  return 0;
-}
+// ---------------------------------------------------------------- DWM 圆角
 
 // DWM 圆角：1=直角 2=圆角 3=小圆角
 static int ApplyRound(HWND hwnd, int pref) {
@@ -142,25 +84,15 @@ static int ApplyRound(HWND hwnd, int pref) {
   return 0;
 }
 
-// 常驻模式：从 stdin 读命令，避免频繁起进程
+// 常驻模式：从 stdin 读命令，避免频繁起进程。
+// 只剩圆角一条命令 —— 毛玻璃已经全部改成主进程自绘，这里不再碰系统材质。
 static int Serve() {
   char line[512];
   while (fgets(line, sizeof(line), stdin)) {
     char cmd[32] = {0};
     if (sscanf(line, "%31s", cmd) != 1) continue;
 
-    if (!strcmp(cmd, "glass")) {
-      unsigned long long h = 0;
-      char color[32] = {0};
-      int st = 4;
-      int n = sscanf(line, "%*s %llu %31s %d", &h, color, &st);
-      if (n >= 2) {
-        ApplyGlass((HWND)(uintptr_t)h, (DWORD)strtoul(color, nullptr, 16), true, (DWORD)(n >= 3 ? st : 4));
-      }
-    } else if (!strcmp(cmd, "off")) {
-      unsigned long long h = 0;
-      if (sscanf(line, "%*s %llu", &h) == 1) ApplyGlass((HWND)(uintptr_t)h, 0, false);
-    } else if (!strcmp(cmd, "round")) {
+    if (!strcmp(cmd, "round")) {
       unsigned long long h = 0;
       int pref = 2;
       if (sscanf(line, "%*s %llu %d", &h, &pref) == 2) ApplyRound((HWND)(uintptr_t)h, pref);
@@ -495,10 +427,7 @@ int main(int argc, char** argv) {
   bool listMode = false;
   bool captureMode = false;
   bool probeMode = false;
-  bool glassOff = false;
   DWORD pid = 0;
-  unsigned long long glassHwnd = 0;
-  DWORD glassColor = 0xCCFFFFFF;
 
   bool serveMode = false;
   for (int i = 1; i < argc; ++i) {
@@ -510,12 +439,6 @@ int main(int argc, char** argv) {
       captureMode = true;
     } else if (strcmp(argv[i], "--probe") == 0) {
       probeMode = true;
-    } else if (strcmp(argv[i], "--glass") == 0 && i + 1 < argc) {
-      glassHwnd = _strtoui64(argv[++i], nullptr, 10);
-    } else if (strcmp(argv[i], "--glass-color") == 0 && i + 1 < argc) {
-      glassColor = (DWORD)strtoul(argv[++i], nullptr, 16);
-    } else if (strcmp(argv[i], "--glass-off") == 0) {
-      glassOff = true;
     } else if (strcmp(argv[i], "--pid") == 0 && i + 1 < argc) {
       pid = (DWORD)strtoul(argv[++i], nullptr, 10);
     } else if (strcmp(argv[i], "--exclude-pid") == 0 && i + 1 < argc) {
@@ -524,7 +447,6 @@ int main(int argc, char** argv) {
   }
 
   if (serveMode) return Serve();
-  if (glassHwnd != 0) return ApplyGlass((HWND)(uintptr_t)glassHwnd, glassColor, !glassOff);
   if (listMode) {
     SetConsoleOutputCP(CP_UTF8);
     return ListWindows();

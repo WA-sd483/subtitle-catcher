@@ -214,7 +214,6 @@ section { margin-bottom: 13px; }
   letter-spacing: 0.01em;
 }
 .label.mt { margin-top: 12px; }
-.hint { font-size: 12.5px; color: var(--ink3); line-height: 1.55; margin-top: 3px; }
 
 /* 来源卡片：整块就是下拉入口 */
 .src {
@@ -241,15 +240,6 @@ section { margin-bottom: 13px; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.src-sub {
-  font-size: 12.5px;
-  color: var(--ink3);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* 来源下拉：跟着流排布（不是浮层），这样面板会自动变高，不会被窗口底边裁掉 */
 .srcmenu {
   margin-top: 6px;
@@ -441,9 +431,7 @@ section { margin-bottom: 13px; }
 .brand .ttl,
 .hstat,
 .label,
-.hint,
-.sval,
-.testout {
+.sval {
   text-shadow:
     0.5px 0 0 rgba(255, 255, 255, 0.9),
     -0.5px 0 0 rgba(255, 255, 255, 0.9),
@@ -455,9 +443,9 @@ section { margin-bottom: 13px; }
     -0.5px -0.5px 0 rgba(255, 255, 255, 0.85),
     0 0 2px rgba(255, 255, 255, 0.6);
 }
-/* 卡片里的那两行（字幕穿透）有自己的底板，撤掉 */
-.row .label,
-.row .hint {
+
+/* 卡片里的那一行（字幕穿透）有自己的底板，撤掉白边 */
+.row .label {
   text-shadow: none;
 }
 
@@ -505,12 +493,6 @@ input:focus { border-color: var(--accent); background: #fff; }
 .btn.primary:hover { background: var(--accent-d); }
 .btn.sm { height: 31px; padding: 0 11px; font-size: 13.5px; }
 .btn:disabled { opacity: 0.5; cursor: default; }
-
-.row-inline { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
-.row-inline.sp { justify-content: space-between; }
-.testout { font-size: 13px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.testout.ok { color: #1f8b3b; }
-.testout.err { color: #d0342c; }
 
 footer {
   flex: none;

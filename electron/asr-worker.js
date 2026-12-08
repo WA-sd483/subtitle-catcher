@@ -115,10 +115,7 @@ function drain() {
         type: 'segment',
         text,
         lang,
-        emotion: r.emotion || '',
-        event: r.event || '',
         dur: seg.samples.length / SAMPLE_RATE,
-        decodeMs: 0,
       });
       // 正式结果出来了，临时字幕的缓冲要清掉，下一句从头累积
       resetPartial();
