@@ -17,3 +17,6 @@ test/shot.log
 # docs/ 里只保留 README 引用的那张图，其余都是 --demo-* 跑出来的截图
 docs/*.png
 !docs/screenshot-subtitle.png
+
+# 本机智能体数据（记忆 / 会话缓存），不属于项目源码
+.workbuddy/
