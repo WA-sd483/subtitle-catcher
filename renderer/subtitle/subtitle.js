@@ -3,7 +3,7 @@ const textEl = document.getElementById('text');
 const cvs = document.getElementById('bgl');
 
 let lastSize = '';
-let style = { fontSize: 34, maxLines: 2, clickThrough: true };
+let style = { fontSize: 34, maxLines: 2, clickThrough: true }; // 真实值由主进程 sub:style 推来
 let lastText = '';
 
 // ---------------------------------------------------------------- 自绘玻璃

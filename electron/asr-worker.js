@@ -2,9 +2,10 @@
 // 父进程用 child_process.fork，配 ELECTRON_RUN_AS_NODE=1
 const path = require('path');
 const sherpa = require('sherpa-onnx-node');
+const C = require('./constants');
 
-const SAMPLE_RATE = 16000;
-const CHUNK = 512; // silero 窗口
+const SAMPLE_RATE = C.ASR.SAMPLE_RATE;
+const CHUNK = C.ASR.CHUNK; // silero 窗口
 
 let vad = null;
 let rec = null;
@@ -24,23 +25,11 @@ function stripTokens(text) {
     .trim();
 }
 
-// 普通模式：留一次自然停顿（0.32s）再切；连续说话没有停顿，就攒到 5 秒强切一刀。
-// 以前这个上限是 9 秒 —— 播客/演讲这种不停顿的音频，一条字幕要等 9 秒才出来，
-// 观感上就是「一直在延迟」。
-// 音乐模式：唱歌没有停顿、气口极短，切得更碎（3.5s），让字幕跟得上节奏。
-const VAD_NORMAL = {
-  threshold: 0.45,
-  minSilenceDuration: 0.32,
-  minSpeechDuration: 0.25,
-  maxSpeechDuration: 5,
-};
-const VAD_MUSIC = {
-  threshold: 0.42,
-  minSilenceDuration: 0.2,
-  minSpeechDuration: 0.2,
-  maxSpeechDuration: 3.5,
-};
-
+// 两套切句参数在 electron/constants.js 的 ASR 里（普通 / 音乐模式），
+// 普通模式留一次自然停顿再切，连续说话没有停顿就攒到 5 秒强切一刀；
+// 音乐模式切得更碎（3.5s），让字幕跟得上节奏。
+const VAD_NORMAL = C.ASR.VAD_NORMAL;
+const VAD_MUSIC = C.ASR.VAD_MUSIC;
 function buildVad(cfg) {
   const p = Object.assign({}, VAD_NORMAL, cfg || {});
   return new sherpa.Vad(
@@ -101,7 +90,7 @@ function drain() {
   while (!vad.isEmpty()) {
     const seg = vad.front(false); // false = 复制到 JS 自己的内存，外部缓冲区会被 napi 拒绝
     vad.pop();
-    if (!seg || !seg.samples || seg.samples.length < SAMPLE_RATE * 0.3) continue;
+    if (!seg || !seg.samples || seg.samples.length < SAMPLE_RATE * C.ASR.MIN_SEGMENT_SEC) continue;
     try {
       const stream = rec.createStream();
       stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples: seg.samples });
@@ -130,8 +119,8 @@ function drain() {
 // 说话期间每 1.2 秒把「最近这几秒的语音」重新识别一遍，把结果当临时字幕推上去，
 // 等 VAD 真正切出一整句，再用正式结果覆盖。
 // 代价是同一段音频会被解码好几次（5 秒音频约 0.2 秒，占空 ~17%），换来延迟从 5 秒降到 1 秒级。
-const PARTIAL_EVERY_MS = 1200;
-const PARTIAL_MAX_SEC = 8;
+const PARTIAL_EVERY_MS = C.ASR.PARTIAL_EVERY_MS;
+const PARTIAL_MAX_SEC = C.ASR.PARTIAL_MAX_SEC;
 
 let pBuf = Buffer.alloc(0); // 当前这句话的音频（int16）
 let lastPartialAt = 0;
@@ -204,7 +193,7 @@ function pushAudio(buf) {
       if (vad.isDetected()) vad.flush();
       drain();
     } catch (e) {}
-  }, 1200);
+  }, C.ASR.SILENCE_FLUSH_MS);
 }
 
 process.on('message', (msg) => {

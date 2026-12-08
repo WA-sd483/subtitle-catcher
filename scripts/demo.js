@@ -277,6 +277,14 @@ function install(ctx) {
           `JSON.stringify({main: document.querySelector('#mainBtn').textContent, stop: document.querySelector('#stopBtn').disabled, music: document.querySelector('#swMusic').classList.contains('on')})`
         )
       );
+      // 滑块范围是否真的来自 constants（preload 注入的 window.LIMITS），而不是写死的兜底值
+      console.log(
+        '[audit] 滑块范围',
+        await js(
+          w,
+          `JSON.stringify({limits: window.LIMITS, blurMax: document.querySelector('#blurRange').max, sizeMin: document.querySelector('#sizeRange').min, sizeMax: document.querySelector('#sizeRange').max})`
+        )
+      );
 
       // 右上角状态字放大 4 倍，确认放大字号后没有被裁 / 描边糊住
       const top = await w.webContents.capturePage({ x: 300, y: 0, width: 168, height: 50 });

@@ -20,6 +20,7 @@ const { translateStream, SRC_MAP } = require('./translate');
 const models = require('./models');
 const glass = require('./glass');
 const bgfeed = require('./bgfeed');
+const C = require('./constants');
 
 // 面板和字幕条各有一份抓屏供给（同一个助手，两个矩形、两份 cfg）
 const subFeed = bgfeed.createFeed('sub');
@@ -40,16 +41,15 @@ const demoPidArg = (() => {
 
 nativeTheme.themeSource = 'light'; // 黑字白描边要压在浅色玻璃上才读得清
 
-// 收起态：顶部居中一条小横条，紧贴屏幕最上边（y 由 workArea.y 决定，不再留空隙）
+// 收起态：顶部居中一条小横条，紧贴屏幕最上边（y 由 workArea.y 决定，不再留空隙）。
 // 宽度和展开态一致 —— 展开时就只剩「往下滑出来」这一个动作，没有横向变化。
-// 38 是 Windows 能给出的最小窗口高度（再小会被系统顶回去），正好当横条高度用。
-const EXPANDED = { w: 468 };
-const COLLAPSED = { w: EXPANDED.w, h: 38 };
-// 展开高度上限 = 屏高的一半，内容不足时按内容高自适应
-const MAX_H_RATIO = 0.5;
-// 收起态只有鼠标顶到屏幕最上边这 2px 才把窗口变成可点击（其余时间整块鼠标穿透），
+// 具体数值见 electron/constants.js 的 PANEL。
+const EXPANDED = { w: C.PANEL.W };
+const COLLAPSED = { w: EXPANDED.w, h: C.PANEL.COLLAPSED_H };
+const MAX_H_RATIO = C.PANEL.MAX_H_RATIO;
+// 收起态只有鼠标顶到屏幕最上边这几 px 才把窗口变成可点击（其余时间整块鼠标穿透），
 // 否则它会挡到全屏软件顶部的工具栏
-const EDGE_PX = 2;
+const EDGE_PX = C.PANEL.EDGE_PX;
 
 let panelWin = null;
 let subWin = null;
@@ -124,13 +124,13 @@ function panelCenterX(width) {
 function maxPanelHeight() {
   const point = panelWin && !panelWin.isDestroyed() ? centerOf(panelWin) : screen.getCursorScreenPoint();
   const d = screen.getDisplayNearestPoint(point);
-  return Math.max(240, Math.round(d.workArea.height * MAX_H_RATIO));
+  return Math.max(C.PANEL.MIN_H, Math.round(d.workArea.height * MAX_H_RATIO));
 }
 
 // 目标展开高度：内容不足就不撑满，超过一半屏高就截断（超出部分滚动）
 function expandedHeight() {
   const cap = maxPanelHeight();
-  if (contentH > 0) return Math.max(240, Math.min(Math.round(contentH), cap));
+  if (contentH > 0) return Math.max(C.PANEL.MIN_H, Math.min(Math.round(contentH), cap));
   return cap;
 }
 
@@ -166,6 +166,11 @@ function createPanel() {
       preload: path.join(__dirname, 'preload-panel.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // 预加载脚本要 require 本项目的 electron/constants.js（渲染层的滑块上限从那里取）。
+      // Electron 20 起 preload 默认跑在沙箱里，只能 require('electron')，所以这里显式关掉沙箱 ——
+      // 渲染层仍然拿不到 Node（nodeIntegration: false + contextIsolation: true），
+      // 而且本窗口只加载本地文件。
+      sandbox: false,
       spellcheck: false,
     },
   });
@@ -268,7 +273,7 @@ function syncFeed() {
     rect,
     { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height },
     d.scaleFactor,
-    expanded ? 12 : 6
+    expanded ? C.PANEL.FPS_EXPANDED : C.PANEL.FPS_COLLAPSED
   );
   // 每个方向实际能外扩多少（贴屏幕边的那侧会被裁），渲染层据此摆放背景图；
   // w/h 是基准矩形，渲染层用它算横向偏移
@@ -417,13 +422,13 @@ function setExpanded(v) {
 function createSubtitle() {
   const d = screen.getPrimaryDisplay();
   const w = Math.min(1000, Math.round(d.workArea.width * 0.7));
-  const h = 120;
+  const h = C.SUBTITLE.INIT_H;
 
   subWin = new BrowserWindow({
     width: w,
     height: h,
     x: Math.round(d.workArea.x + (d.workArea.width - w) / 2),
-    y: Math.round(d.workArea.y + d.workArea.height - h - 96),
+    y: Math.round(d.workArea.y + d.workArea.height - h - C.SUBTITLE.DEFAULT_OFFSET_Y),
     frame: false,
     transparent: true,
     resizable: false,
@@ -437,6 +442,7 @@ function createSubtitle() {
       preload: path.join(__dirname, 'preload-subtitle.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: false, // 同面板：preload 要 require constants（见 createPanel 的说明）
     },
   });
 
@@ -477,14 +483,15 @@ function positionSubtitle(w, h) {
   if (!subWin || subWin.isDestroyed()) return;
   const c = config.get();
   const d = screen.getPrimaryDisplay();
-  const maxW = Math.round(d.workArea.width * 0.86);
+  const maxW = Math.round(d.workArea.width * C.SUBTITLE.MAX_W_RATIO);
   const width = Math.max(180, Math.min(Math.round(w), maxW));
-  const height = Math.max(56, Math.min(Math.round(h), 400));
+  const height = Math.max(C.SUBTITLE.MIN_H, Math.min(Math.round(h), C.SUBTITLE.MAX_H));
 
   const cx = c.subtitleXCenter ?? 0.5;
   let x = Math.round(d.workArea.x + d.workArea.width * cx - width / 2);
-  x = Math.max(d.workArea.x + 8, Math.min(x, d.workArea.x + d.workArea.width - width - 8));
-  const y = Math.round(d.workArea.y + d.workArea.height - height - (c.subtitleOffsetY ?? 96));
+  const m = C.SUBTITLE.EDGE_MARGIN;
+  x = Math.max(d.workArea.x + m, Math.min(x, d.workArea.x + d.workArea.width - width - m));
+  const y = Math.round(d.workArea.y + d.workArea.height - height - (c.subtitleOffsetY ?? C.SUBTITLE.DEFAULT_OFFSET_Y));
 
   const cur = subWin.getBounds();
   if (cur.width === width && cur.height === height && cur.x === x && cur.y === y) {
@@ -498,7 +505,7 @@ function positionSubtitle(w, h) {
 
   suppressMove = true;
   subWin.setBounds({ x, y, width, height }, false);
-  applyShape(subWin, width, height, 14);
+  applyShape(subWin, width, height, C.SUBTITLE.CORNER_R);
   setTimeout(() => {
     suppressMove = false;
   }, 260);
@@ -532,7 +539,7 @@ function syncSubFeed() {
     b,
     { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height },
     d.scaleFactor,
-    6
+    C.SUBTITLE.FPS
   );
   subWin.webContents.send('sub:bgpad', { ...pads, w: b.width, h: b.height });
 }
@@ -809,7 +816,7 @@ function remember(src, dst) {
 
 // 字幕不是「一直贴着」的：没有新内容就自己淡出，别挡着画面。
 // 每来一句（原文/增量/译文都算）就重置计时器；停止识别时立刻淡出。
-const SUB_FADE_MS = 4000;
+const SUB_FADE_MS = C.SUBTITLE.FADE_MS;
 let subFadeTimer = null;
 
 function hideSubtitleNow() {
@@ -1046,7 +1053,7 @@ function registerIpc() {
     if (!h || h < 100) return;
     contentH = Math.round(h);
     if (!expanded || morphing || !panelWin || panelWin.isDestroyed()) return;
-    const height = Math.max(240, contentH);
+    const height = Math.max(C.PANEL.MIN_H, contentH);
     if (Math.abs(lastFrameH - height) < 2) return;
     applyPanelBounds(EXPANDED.w, height);
     syncFeed();
@@ -1168,7 +1175,7 @@ function styleOf(c) {
     // 字幕条也改自绘了，模糊/白度跟面板共用同一组滑块值
     glassBlur: c.glassBlur,
     glassTint: c.glassTint,
-    maxWidth: Math.min(1100, Math.round(d.workArea.width * 0.86) - 4),
+    maxWidth: Math.min(C.SUBTITLE.MAX_W_PX, Math.round(d.workArea.width * C.SUBTITLE.MAX_W_RATIO) - 4),
   };
 }
 

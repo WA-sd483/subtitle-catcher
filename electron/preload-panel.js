@@ -1,4 +1,18 @@
+// 渲染层需要的数值上限，统一从 electron/constants.js 取，
+// 避免「滑块能拖到 48，主进程按 40 算」这类两边不一致。
 const { contextBridge, ipcRenderer } = require('electron');
+const C = require('./constants');
+
+const LIMITS = {
+  fontMin: C.FONT.SIZE_MIN,
+  fontMax: C.FONT.SIZE_MAX,
+  fontDefault: C.FONT.SIZE_DEFAULT,
+  blurMax: C.GLASS.BLUR_MAX,
+  tintMax: C.GLASS.TINT_MAX,
+  panelWidth: C.PANEL.W,
+};
+
+contextBridge.exposeInMainWorld('LIMITS', LIMITS);
 
 contextBridge.exposeInMainWorld('api', {
   hello: () => ipcRenderer.invoke('ui:hello'),

@@ -19,7 +19,9 @@ function createGlassLayer(opts) {
   const canvas = o.canvas;
   const protocol = o.protocol;
   const interval = o.interval || 95;
-  const BLUR_MAX = 48;
+  // 上限由 preload 从 electron/constants.js 注入（window.LIMITS），
+  // 拿不到时退回 48 —— 保证单独打开页面做调试也不会算出离谱的模糊半径
+  const BLUR_MAX = (window.LIMITS && window.LIMITS.blurMax) || 48;
 
   let blur = 10; // 模糊半径 px
   let tint = 0.1; // 白色叠加比例 0~1

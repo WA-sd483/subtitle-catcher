@@ -2,17 +2,18 @@
 const { app, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const C = require('./constants');
 
 const SECRET_FIELDS = ['deepseekKey', 'customKey'];
 
 const DEFAULTS = {
   // 字幕
   targetLang: 'zh-Hans',
-  fontSize: 34,
+  fontSize: C.FONT.SIZE_DEFAULT,
   maxLines: 2,
   glassBackground: true,
   clickThrough: true,
-  subtitleOffsetY: 96, // 距离屏幕底部的像素
+  subtitleOffsetY: C.SUBTITLE.DEFAULT_OFFSET_Y, // 距离屏幕底部的像素
 
   // 识别
   musicMode: false, // 唱歌/连续无停顿：切句更碎（见 asr-worker 的 VAD_MUSIC）
@@ -30,8 +31,8 @@ const DEFAULTS = {
   autoStart: false,
 
   // 面板毛玻璃（自绘：截屏回填 + canvas 高斯模糊）
-  glassBlur: 10, // 模糊半径 px
-  glassTint: 0.1, // 白色叠加比例 0~1
+  glassBlur: C.GLASS.BLUR_DEFAULT, // 模糊半径 px
+  glassTint: C.GLASS.TINT_DEFAULT, // 白色叠加比例 0~1
 };
 
 let cache = null;

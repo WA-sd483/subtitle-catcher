@@ -6,9 +6,12 @@ const LANGS = [
   { v: 'en', label: 'English' },
   { v: 'ja', label: '日本語' },
 ];
-// 字号改成滑块后不再有固定档位，这里是可拖范围
-const SIZE_MIN = 20;
-const SIZE_MAX = 80;
+// 字号改成滑块后不再有固定档位，可拖范围与毛玻璃上限都来自 electron/constants.js
+// （preload 以 window.LIMITS 注入），这里只留一份兜底值防止单独打开页面时炸掉
+const LIM = window.LIMITS || { fontMin: 20, fontMax: 80, fontDefault: 34, blurMax: 48, tintMax: 1 };
+const SIZE_MIN = LIM.fontMin;
+const SIZE_MAX = LIM.fontMax;
+const TINT_MAX_PCT = Math.round(LIM.tintMax * 100);
 const LINES = [1, 2, 3];
 const BGS = [
   { v: true, l: '毛玻璃' },
@@ -29,7 +32,7 @@ let morphActive = false;
 // 收起时同一张图居中裁出中间一段，所以还要跟着窗口宽度调横向偏移。
 
 const bgLayer = createGlassLayer({ canvas: $('#bgl'), protocol: 'bgframe', interval: 95 });
-let feedW = 468; // 基准矩形宽（= 完全展开宽度），收起时同一张图居中裁出中间一段
+let feedW = (window.LIMITS && window.LIMITS.panelWidth) || 468; // 基准矩形宽（= 完全展开宽度），收起时同一张图居中裁出中间一段
 let feedCssW = 540; // 背景图在页面上的实际显示宽度（含左右留边）
 
 // 毛玻璃两个旋钮：白度直接改 CSS 变量，模糊改完要重新跑一遍 canvas 模糊
@@ -371,7 +374,7 @@ function applyState(s) {
 
   // 字号：正在拖动的时候不要被状态回写打断
   if (document.activeElement !== $('#sizeRange')) {
-    const fs = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(se.fontSize || 34)));
+    const fs = Math.max(SIZE_MIN, Math.min(SIZE_MAX, Math.round(se.fontSize || LIM.fontDefault)));
     $('#sizeRange').value = fs;
     $('#sizeVal').textContent = fs;
   }
@@ -380,8 +383,8 @@ function applyState(s) {
   $('#swMusic').classList.toggle('on', !!se.musicMode);
 
   // 毛玻璃两个参数：正在拖的时候别被状态回写打断
-  const gb = Math.max(0, Math.min(48, Math.round(se.glassBlur == null ? 10 : se.glassBlur)));
-  const gt = Math.max(0, Math.min(60, Math.round((se.glassTint == null ? 0.1 : se.glassTint) * 100)));
+  const gb = Math.max(0, Math.min(LIM.blurMax, Math.round(se.glassBlur == null ? 10 : se.glassBlur)));
+  const gt = Math.max(0, Math.min(TINT_MAX_PCT, Math.round((se.glassTint == null ? 0.1 : se.glassTint) * 100)));
   if (document.activeElement !== $('#blurRange')) $('#blurRange').value = gb;
   if (document.activeElement !== $('#tintRange')) $('#tintRange').value = gt;
   $('#blurVal').textContent = gb;
