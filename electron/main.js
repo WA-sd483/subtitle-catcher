@@ -1300,476 +1300,59 @@ if (!gotLock) {
     }
 
     if (DEMO) {
-      const hoverDemo = process.argv.includes('--demo-hover');
-      // 自检：停止 → 再启动，看第二次还能不能拿到音频格式（nativeFormat 没重置的回归检查）
-      if (process.argv.includes('--demo-restart')) {
-        setTimeout(async () => {
-          console.log('[restart] 第一次启动 后 state=', state, 'err=', lastError);
-          stopPipeline();
-          await new Promise((r) => setTimeout(r, 600));
-          console.log('[restart] 已停止 state=', state);
-          await startPipeline().catch((e) => console.error('[restart]', e.message));
-          await new Promise((r) => setTimeout(r, 5200));
-          console.log('[restart] 第二次启动 后 state=', state, 'err=', lastError);
-        }, 4000);
-      }
-      // 自检：连续开合几次，看首次和后续展开的帧率差多少（不截图，避免干扰）
-      if (process.argv.includes('--demo-twice')) {
-        setTimeout(() => setExpanded(false), 3400);
-        setTimeout(() => setExpanded(true), 4200);
-        setTimeout(() => setExpanded(false), 5000);
-        setTimeout(() => setExpanded(true), 5800);
-        setTimeout(() => setExpanded(false), 6600);
-      }
-      // 自检：收起态「边缘触发」是否真的把玻璃点亮 / 熄灭
-      if (process.argv.includes('--demo-hover')) {
-        setTimeout(async () => {
-          const js = (c) => panelWin.webContents.executeJavaScript(c);
-          setExpanded(false);
-          await new Promise((r) => setTimeout(r, 900));
-          stopEdgeWatch(); // 接管轮询，否则真实鼠标位置 55ms 后就会覆盖测试结果
-          const b = panelWin.getBounds();
-          const cx = b.x + b.width / 2;
-          const probe = async (label, pt) => {
-            pollEdge(pt);
-            await new Promise((r) => setTimeout(r, 260));
-            console.log(
-              `[edge] ${label} pt=(${pt.x},${pt.y}) armed=${edgeArmed} ignore=${panelIgnoring} body=${await js('document.body.className')}`
-            );
-          };
-          await probe('屏幕顶正中', { x: cx, y: b.y });
-          await probe('条内偏下', { x: cx, y: b.y + b.height - 2 });
-          await probe('移出条外', { x: cx, y: b.y + 120 });
-          await probe('顶边缘 2px 内', { x: cx, y: b.y + EDGE_PX });
-          await probe('顶但超出横向范围', { x: b.x - 30, y: b.y });
-          await probe('回到顶正中', { x: cx, y: b.y });
-          const img = await panelWin.webContents.capturePage();
-          fs.writeFileSync(path.join(__dirname, '..', 'docs', 'hover-probe.png'), img.toPNG());
-          console.log('[demo] 已保存 docs/hover-probe.png', img.getSize());
-          startEdgeWatch();
-        }, 3400);
-      }
-      // 自检：形变过程中背景是否一直是糊的（第 1 条的回归检查）
-      if (process.argv.includes('--demo-morph')) {
-        setTimeout(async () => {
-          const shot = async (name) => {
-            const img = await panelWin.webContents.capturePage();
-            const out = path.join(__dirname, '..', 'docs', name);
-            fs.writeFileSync(out, img.toPNG());
-            console.log('[demo] 已保存', out, img.getSize());
-          };
-          const js = (code) => panelWin.webContents.executeJavaScript(code);
-          // 悬停玻璃现在由主进程的「边缘触发」驱动：这里用合成坐标走同一条判定路径
-          // （不能直接 setPanelInteractive，否则 55ms 后就被真实鼠标位置覆盖掉）
-          stopEdgeWatch();
-          const hover = async (on) => {
-            const b = panelWin.getBounds();
-            pollEdge({ x: b.x + b.width / 2, y: on ? b.y : b.y + 200 });
-            await new Promise((r) => setTimeout(r, 120));
-          };
-
-          setExpanded(false);
-          await new Promise((r) => setTimeout(r, 800));
-          await hover(false);
-          await new Promise((r) => setTimeout(r, 300));
-          await shot('collapsed-38.png');
-          // 收起 + 悬停：检查上两角是直角、下两角是连续曲率，且贴屏幕顶
-          await hover(true);
-          await new Promise((r) => setTimeout(r, 450));
-          await shot('collapsed-hover-38.png');
-          // 箭头放大 3 倍，方便看双箭头的贴合与角度
-          const barImg = await panelWin.webContents.capturePage({
-            x: 0,
-            y: 0,
-            width: COLLAPSED.w,
-            height: COLLAPSED.h,
-          });
-          const big = barImg.resize({ width: COLLAPSED.w * 2, height: COLLAPSED.h * 2, quality: 'best' });
-          fs.writeFileSync(path.join(__dirname, '..', 'docs', 'bar-arrow-3x.png'), big.toPNG());
-          await hover(false);
-          await new Promise((r) => setTimeout(r, 250));
-
-          setExpanded(true);
-          await new Promise((r) => setTimeout(r, 40));
-          await shot('morph-040.png');
-          await new Promise((r) => setTimeout(r, 60));
-          await shot('morph-100.png');
-          await new Promise((r) => setTimeout(r, 500));
-          await shot('morph-settled.png');
-          const geo = await js(
-            `JSON.stringify({win:[innerWidth,innerHeight],footer:(r=>({top:Math.round(r.top),bottom:Math.round(r.bottom)}))(document.querySelector('footer').getBoundingClientRect()),body:(b=>({h:b.clientHeight,sh:b.scrollHeight}))(document.querySelector('.body'))})`
-          );
-          const dd = displayForPanel();
-          console.log('[demo] 几何', geo, 'workArea', JSON.stringify(dd.workArea), 'scale', dd.scaleFactor, 'cap', maxPanelHeight(), 'contentH', contentH);
-          // 圆角放大：看下两角是不是连续曲率、上两角是不是直角
-          const settled = await panelWin.webContents.capturePage();
-          const sz = settled.getSize();
-          const zoom = (name, rect) =>
-            fs.writeFileSync(
-              path.join(__dirname, '..', 'docs', name),
-              settled.crop(rect).resize({ width: rect.width * 3, height: rect.height * 3, quality: 'best' }).toPNG()
-            );
-          zoom('corner-bottom-left.png', { x: 0, y: sz.height - 40, width: 90, height: 40 });
-          zoom('corner-top-left.png', { x: 0, y: 0, width: 90, height: 40 });
-          startEdgeWatch();
-        }, 3200);
-      }
-      // 自检：展开面板 → 点开音频来源下拉 → 抓图并打印列表项
-      if (process.argv.includes('--demo-menu')) {
-        setTimeout(async () => {
-          try {
-            await panelWin.webContents.executeJavaScript("document.querySelector('#srcCard').click()");
-            await new Promise((r) => setTimeout(r, 900));
-            const img = await panelWin.webContents.capturePage();
-            const out = path.join(__dirname, '..', 'docs', 'panel-source-menu.png');
-            fs.writeFileSync(out, img.toPNG());
-            console.log('[demo] 已保存', out, img.getSize());
-            const rows = await panelWin.webContents.executeJavaScript(
-              "JSON.stringify([...document.querySelectorAll('#srcList .mrow')].map((r) => r.querySelector('.mtitle').textContent))"
-            );
-            console.log('[demo] 下拉项', rows);
-
-            // 选中第二个窗口，看卡片和图标有没有跟着变
-            await panelWin.webContents.executeJavaScript(
-              "document.querySelectorAll('#srcList .mrow')[1].click()"
-            );
-            await new Promise((r) => setTimeout(r, 700));
-            const img2 = await panelWin.webContents.capturePage();
-            fs.writeFileSync(path.join(__dirname, '..', 'docs', 'panel-source-picked.png'), img2.toPNG());
-            const card = await panelWin.webContents.executeJavaScript(
-              "JSON.stringify({t:document.querySelector('#srcTitle').textContent,s:document.querySelector('#srcSub').textContent,icon:!document.querySelector('#srcIcon').hidden})"
-            );
-            console.log('[demo] 选中后卡片', card);
-
-            // 再切回自动选择
-            await panelWin.webContents.executeJavaScript("document.querySelector('#srcCard').click()");
-            await new Promise((r) => setTimeout(r, 600));
-            await panelWin.webContents.executeJavaScript(
-              "document.querySelectorAll('#srcList .mrow')[0].click()"
-            );
-            await new Promise((r) => setTimeout(r, 600));
-            const card2 = await panelWin.webContents.executeJavaScript(
-              "JSON.stringify({t:document.querySelector('#srcTitle').textContent,s:document.querySelector('#srcSub').textContent})"
-            );
-            console.log('[demo] 切回自动后卡片', card2);
-          } catch (e) {
-            console.error(e);
-          }
-        }, 3200);
-      }
-      // 自检：抓面板窗口自身渲染结果（含自绘模糊层），用来判断玻璃观感
-      if (process.argv.includes('--demo-shot')) {
-        setTimeout(async () => {
-          try {
-            const shot = async (name) => {
-              const img = await panelWin.webContents.capturePage();
-              const out = path.join(__dirname, '..', 'docs', name);
-              fs.writeFileSync(out, img.toPNG());
-              console.log('[demo] 已保存', out, img.getSize());
-            };
-            await shot('panel-capture.png');
-            // 收起后鼠标移开：这里必须完全没有玻璃（第 2 条 bug 的回归检查）
-            setExpanded(false);
-            await new Promise((r) => setTimeout(r, 700));
-            stopEdgeWatch();
-            const pb = panelWin.getBounds();
-            const pcx = pb.x + pb.width / 2;
-            pollEdge({ x: pcx, y: pb.y + 200 });
-            await new Promise((r) => setTimeout(r, 500));
-            await shot('panel-collapsed-idle.png');
-            // 再模拟「顶到屏幕最上边」，应该出现玻璃
-            pollEdge({ x: pcx, y: pb.y });
-            await new Promise((r) => setTimeout(r, 400));
-            await shot('panel-collapsed-hover.png');
-            // 两个质感滑块拖到 0 与拖满，各抓一张，确认视觉上真的有差别
-            const setGlass = (id, v) =>
-              panelWin.webContents.executeJavaScript(
-                `(()=>{const r=document.querySelector('#${id}');r.value=${v};r.dispatchEvent(new Event('input'));})()`
-              );
-            await setGlass('blurRange', 48);
-            await setGlass('tintRange', 55);
-            await new Promise((r) => setTimeout(r, 500));
-            await shot('panel-glass-max.png');
-            await setGlass('blurRange', 0);
-            await setGlass('tintRange', 0);
-            await new Promise((r) => setTimeout(r, 500));
-            await shot('panel-glass-zero.png');
-            await setGlass('blurRange', 10);
-            await setGlass('tintRange', 10);
-            await new Promise((r) => setTimeout(r, 400));
-            // 字号滑块是否真的驱动字幕：改数值后抓字幕窗口
-            await panelWin.webContents.executeJavaScript(
-              "(()=>{const r=document.querySelector('#sizeRange');r.value=64;r.dispatchEvent(new Event('input'));})()"
-            );
-            await new Promise((r) => setTimeout(r, 400));
-            const sub1 = await subWin.webContents.capturePage();
-            fs.writeFileSync(path.join(__dirname, '..', 'docs', 'sub-size-64.png'), sub1.toPNG());
-            console.log('[demo] 字号 64 已抓图', sub1.getSize());
-            await panelWin.webContents.executeJavaScript(
-              "(()=>{const r=document.querySelector('#sizeRange');r.value=24;r.dispatchEvent(new Event('input'));})()"
-            );
-            await new Promise((r) => setTimeout(r, 400));
-            const sub2 = await subWin.webContents.capturePage();
-            fs.writeFileSync(path.join(__dirname, '..', 'docs', 'sub-size-24.png'), sub2.toPNG());
-            console.log('[demo] 字号 24 已抓图', sub2.getSize());
-            // 第二轮：确认首次展开的顿挫是不是一次性的
-            await new Promise((r) => setTimeout(r, 300));
-            setExpanded(true);
-            await new Promise((r) => setTimeout(r, 900));
-            setExpanded(false);
-          } catch (e) {
-            console.error(e);
-          }
-        }, 3000);
-      }
-      // 自检：字号放大后有没有把元素撑破 / 文字被裁
-      if (process.argv.includes('--demo-audit')) {
-        setTimeout(async () => {
-          try {
-            const code = `(() => {
-              const out = { clipped: [], box: {}, fs: {} };
-              const els = document.querySelectorAll('#glass *');
-              for (const el of els) {
-                if (el.children.length) continue;
-                const t = (el.textContent || '').trim();
-                if (!t) continue;
-                const cs = getComputedStyle(el);
-                if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-                const r = el.getBoundingClientRect();
-                if (r.width < 1 || r.height < 1) continue;
-                const dy = el.scrollHeight - el.clientHeight;
-                const dx = el.scrollWidth - el.clientWidth;
-                if (dy > 1 || dx > 1) {
-                  out.clipped.push({
-                    cls: el.className || el.tagName.toLowerCase(),
-                    txt: t.slice(0, 14),
-                    dY: dy, dX: dx,
-                    h: Math.round(r.height), sh: el.scrollHeight, ch: el.clientHeight,
-                    lh: cs.lineHeight,
-                  });
-                }
-                if (el.id) out.fs[el.id] = cs.fontSize;
-              }
-              const g = (sel) => {
-                const el = document.querySelector(sel);
-                if (!el) return null;
-                const r = el.getBoundingClientRect();
-                return { t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height), w: Math.round(r.width) };
-              };
-              out.box = { header: g('header'), body: g('.body'), footer: g('footer'), ttl: g('.brand .ttl'), hstat: g('.hstat') };
-              out.rows = [...document.querySelectorAll('#srcList .mrow')].length;
-              out.bodyScroll = { h: document.querySelector('.body').clientHeight, sh: document.querySelector('.body').scrollHeight };
-              return JSON.stringify(out);
-            })()`;
-            const r = JSON.parse(await panelWin.webContents.executeJavaScript(code));
-            console.log('[audit] 被裁元素', JSON.stringify(r.clipped, null, 0));
-            console.log('[audit] 盒模型', JSON.stringify(r.box));
-            console.log('[audit] 字号', JSON.stringify(r.fs));
-            console.log('[audit] body 可滚', JSON.stringify(r.bodyScroll));
-            console.log(
-              '[audit] 按钮',
-              await panelWin.webContents.executeJavaScript(
-                `JSON.stringify({main: document.querySelector('#mainBtn').textContent, stop: document.querySelector('#stopBtn').disabled, music: document.querySelector('#swMusic').classList.contains('on')})`
-              )
-            );
-            // 右上角状态字放大 4 倍，确认放大字号后没有被裁 / 描边糊住
-            const top = await panelWin.webContents.capturePage({ x: 300, y: 0, width: 168, height: 50 });
-            fs.writeFileSync(
-              path.join(__dirname, '..', 'docs', 'hstat-4x.png'),
-              top.resize({ width: 168 * 4, height: 50 * 4, quality: 'best' }).toPNG()
-            );
-            console.log('[audit] 已保存 docs/hstat-4x.png', top.getSize());
-            // 滚到底，检查两个质感滑块与下面的分区
-            await panelWin.webContents.executeJavaScript(
-              "(()=>{const b=document.querySelector('.body');b.scrollTop=b.scrollHeight;})()"
-            );
-            await new Promise((r) => setTimeout(r, 400));
-            const low = await panelWin.webContents.capturePage();
-            fs.writeFileSync(path.join(__dirname, '..', 'docs', 'panel-scrolled.png'), low.toPNG());
-            console.log('[audit] 已保存 docs/panel-scrolled.png', low.getSize());
-            const rowShot = await panelWin.webContents.capturePage({ x: 0, y: 160, width: 468, height: 80 });
-            fs.writeFileSync(
-              path.join(__dirname, '..', 'docs', 'row-3x.png'),
-              rowShot.resize({ width: 468 * 3, height: 80 * 3, quality: 'best' }).toPNG()
-            );
-            // 把这一行的实际样式读回来，确认描边是否真的被撤掉了
-            console.log(
-              '[audit] 穿透行样式',
-              await panelWin.webContents.executeJavaScript(`(() => {
-                const l = document.querySelector('.row .label');
-                const t = document.querySelector('.row .hint');
-                if (!l) return JSON.stringify({ none: true });
-                const cs = getComputedStyle(l);
-                return JSON.stringify({
-                  labelShadow: cs.textShadow.slice(0, 40),
-                  hintShadow: t ? getComputedStyle(t).textShadow.slice(0, 40) : '(无)',
-                  labelFs: cs.fontSize,
-                  rowBg: getComputedStyle(document.querySelector('.row')).backgroundColor,
-                });
-              })()`)
-            );
-          } catch (e) {
-            console.error('[audit]', e);
-          }
-        }, 3200);
-      }
-      // 自检：字幕静音 4 秒后自己淡出
-      if (process.argv.includes('--demo-fade')) {
-        setTimeout(async () => {
-          // 同时读玻璃层的实际 opacity：字幕消失时玻璃也得跟着没，不能留一块空的毛玻璃
-          const read = () =>
-            subWin.webContents.executeJavaScript(
-              `(() => { const g = getComputedStyle(document.getElementById('glass')).opacity,
-                 t = getComputedStyle(document.getElementById('box')).opacity;
-                 return document.body.className + ' | 玻璃=' + g + ' 文字=' + t; })()`,
-            );
-          console.log('[fade] 显示中 body=', await read());
-          await new Promise((r) => setTimeout(r, 4600));
-          console.log('[fade] 4.6 秒后 body=', await read(), '(不该再有 show)');
-          showSubtitle('再显示一句，然后立刻停止', { mode: 'dst', final: true });
-          await new Promise((r) => setTimeout(r, 400));
-          console.log('[fade] 重新显示 body=', await read());
-          stopPipeline();
-          await new Promise((r) => setTimeout(r, 400));
-          console.log('[fade] 停止识别后 body=', await read());
-        }, 2500);
-      }
-      // 自检：流式译文逐字追加时，字幕条宽度是否钉住（不然会一个字一个字往里外撑）
-      if (process.argv.includes('--demo-stream')) {
-        setTimeout(async () => {
-          const probe = () =>
-            subWin.webContents.executeJavaScript(
-              `(() => { const r = document.getElementById('box').getBoundingClientRect();
-                 return { w: Math.round(r.width), h: Math.round(r.height),
-                   cls: document.body.className.replace('glass-on','').trim(),
-                   text: document.getElementById('text').textContent }; })()`,
-            );
-          showSubtitle('Whether the subtitle appears immediately.', { mode: 'src', force: true });
-          await new Promise((r) => setTimeout(r, 350));
-          console.log('[stream] 原文', JSON.stringify(await probe()));
-          const dst = '字幕是否立刻出现。';
-          let widths = [];
-          for (let i = 1; i <= dst.length; i++) {
-            showSubtitle(dst.slice(0, i), { mode: 'dst' });
-            await new Promise((r) => setTimeout(r, 110));
-            const p = await probe();
-            widths.push(p.w);
-            console.log('[stream] 增量', i, JSON.stringify(p));
-          }
-          showSubtitle(dst, { mode: 'dst', final: true });
-          await new Promise((r) => setTimeout(r, 350));
-          const fin = await probe();
-          console.log('[stream] 定稿', JSON.stringify(fin));
-          const uniq = [...new Set(widths)];
-          console.log('[stream] 流式期间占用宽度集合 =', JSON.stringify(uniq), '定稿后 =', fin.w);
-        }, 2500);
-      }
-      // 自检：识别进程两个状态机 bug（ready 晚到 / 崩溃后重建）
-      if (process.argv.includes('--demo-worker')) {
-        setTimeout(async () => {
-          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-          // 2.2：捕获已超时（state=error）时，模型加载完的 ready 不能把状态改回 listening
-          setState('error');
-          lastError = '假装捕获超时';
-          onWorkerMessage({ type: 'ready' });
-          await wait(200);
-          console.log('[worker] 超时后收到 ready → state=', state, '(应为 error)');
-
-          // 2.3：进程被杀之后，worker 必须被置空，下次启动才能重建
-          if (!worker) forkWorker();
-          await wait(400);
-          console.log('[worker] fork 后 worker 非空=', !!worker);
-          worker.kill('SIGKILL');
-          await wait(500);
-          console.log('[worker] 被 kill 后 worker=', worker, 'ready=', workerReady);
-          // 走一遍 startPipeline 里「发 init」那段：进程没了就重建再发
-          if (!worker) forkWorker();
-          const initMsg = {
-            type: 'init',
-            modelDir: models.modelDir('sensevoice'),
-            vadModel: models.vadPath(),
-            music: false,
-          };
-          const sent = sendToWorker(initMsg);
-          console.log('[worker] 重建后 send init =', sent, 'worker 非空=', !!worker);
-          await wait(2500);
-          console.log('[worker] 重建后 state=', state, 'workerReady=', workerReady, '(应为 idle / true)');
-        }, 3000);
-      }
-      // 自检：音乐模式切换（切句参数重建，不重载模型）
-      if (process.argv.includes('--demo-music')) {
-        setTimeout(() => {
-          console.log('[music] 打开音乐模式');
-          config.set({ musicMode: true });
-          if (worker && workerReady) worker.send({ type: 'vad', vad: { music: true } });
-        }, 5000);
-        setTimeout(() => {
-          console.log('[music] 关掉音乐模式');
-          config.set({ musicMode: false });
-          if (worker && workerReady) worker.send({ type: 'vad', vad: { music: false } });
-        }, 8000);
-      }
-      // 自检：字幕条的自绘玻璃（模糊 / 白度是否真的跟面板滑块走）
-      if (process.argv.includes('--demo-subglass')) {
-        setTimeout(async () => {
-          const js = (c) => panelWin.webContents.executeJavaScript(c);
-          const shot = async (name) => {
-            const img = await subWin.webContents.capturePage();
-            const out = path.join(__dirname, '..', 'docs', name);
-            fs.writeFileSync(out, img.toPNG());
-            console.log('[subglass] 已保存', out, img.getSize());
-          };
-          const setGlass = (id, v) =>
-            js(`(()=>{const r=document.querySelector('#${id}');r.value=${v};r.dispatchEvent(new Event('input'));})()`);
-          console.log('[subglass] 窗口 bounds', JSON.stringify(subWin.getBounds()), 'visible', subWin.isVisible());
-          console.log(
-            '[subglass] DOM',
-            await subWin.webContents.executeJavaScript(`(() => {
-              const box = document.querySelector('#box');
-              const t = document.querySelector('#text');
-              const g = document.querySelector('#glass');
-              const c = document.querySelector('#bgl');
-              const rb = box.getBoundingClientRect();
-              return JSON.stringify({
-                body: document.body.className,
-                txt: t.textContent.slice(0, 20),
-                boxRect: [Math.round(rb.width), Math.round(rb.height)],
-                boxOpacity: getComputedStyle(box).opacity,
-                glassOpacity: getComputedStyle(g).opacity,
-                canvas: [c.width, c.height, c.style.width, c.style.height],
-                tint: getComputedStyle(document.documentElement).getPropertyValue('--tint'),
-              });
-            })()`)
-          );
-          await shot('sub-glass-default.png');
-          await setGlass('blurRange', 34);
-          await setGlass('tintRange', 40);
-          await new Promise((r) => setTimeout(r, 900));
-          await shot('sub-glass-strong.png');
-          await setGlass('blurRange', 0);
-          await setGlass('tintRange', 0);
-          await new Promise((r) => setTimeout(r, 900));
-          await shot('sub-glass-zero.png');
-          await setGlass('blurRange', 10);
-          await setGlass('tintRange', 10);
-        }, 3600);
-      }
-      setTimeout(() => {
-        panelWin.show();
-        if (hoverDemo) {
-          // 收起 + 模拟「鼠标顶到屏幕最上边」：由主进程直接点亮边缘触发
-          setExpanded(false);
-          setTimeout(() => setPanelInteractive(true), 400);
-          return;
-        }
-        setExpanded(true);
-      }, 2600);
-      setTimeout(() => {
-        showSubtitle('这是一句用于检查排版的字幕：黑字白描边，背景跟着窗口做毛玻璃。', {
-          mode: 'dst',
-          final: true,
-        });
-      }, 1600);
+      // 自检逻辑全在 scripts/demo.js：这里只把窗口 / 管线的访问入口注进去，
+      // 主进程不再夹带几百行自检代码。
+      require('../scripts/demo').install({
+        get panelWin() {
+          return panelWin;
+        },
+        get subWin() {
+          return subWin;
+        },
+        get state() {
+          return state;
+        },
+        get lastError() {
+          return lastError;
+        },
+        set lastError(v) {
+          lastError = v;
+        },
+        get worker() {
+          return worker;
+        },
+        get workerReady() {
+          return workerReady;
+        },
+        get contentH() {
+          return contentH;
+        },
+        get edgeArmed() {
+          return edgeArmed;
+        },
+        get panelIgnoring() {
+          return panelIgnoring;
+        },
+        setExpanded,
+        setState,
+        setPanelInteractive,
+        pollEdge,
+        stopEdgeWatch,
+        startEdgeWatch,
+        showSubtitle,
+        startPipeline,
+        stopPipeline,
+        displayForPanel,
+        maxPanelHeight,
+        onWorkerMessage,
+        forkWorker,
+        sendToWorker,
+        EDGE_PX,
+        EXPANDED,
+        COLLAPSED,
+        config,
+        models,
+      });
     }
   });
 
