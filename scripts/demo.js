@@ -213,12 +213,15 @@ function install(ctx) {
       await setSlider(w, 'blurRange', 10);
       await setSlider(w, 'tintRange', 10);
       await wait(400);
-      // 字号滑块是否真的驱动字幕：改数值后抓字幕窗口
+      // 字号滑块是否真的驱动字幕：改数值后重新推一句（字幕 4 秒会自己淡出，
+      // 这里必须重新给文字，否则抓到的是一片空窗口）
       await setSlider(w, 'sizeRange', 64);
-      await wait(400);
+      ctx.showSubtitle('字号 64 的示例字幕：黑字白描边。', { mode: 'dst', final: true });
+      await wait(500);
       await shot(ctx.subWin, 'sub-size-64.png');
       await setSlider(w, 'sizeRange', 24);
-      await wait(400);
+      ctx.showSubtitle('字号 24 的示例字幕：黑字白描边。', { mode: 'dst', final: true });
+      await wait(500);
       await shot(ctx.subWin, 'sub-size-24.png');
       // 第二轮：确认首次展开的顿挫是不是一次性的
       await wait(300);
@@ -395,6 +398,13 @@ function install(ctx) {
       console.log('[worker] 重建后 send init =', sent, 'worker 非空=', !!ctx.worker);
       await wait(2500);
       console.log('[worker] 重建后 state=', ctx.state, 'workerReady=', ctx.workerReady, '(应为 error / true)');
+    },
+
+    // 退出流程：托盘「退出」走的就是这条，验证窗口销毁 + 抓屏进程收尾不报错
+    '--demo-quit': async () => {
+      await wait(2500);
+      console.log('[quit] 销毁窗口并退出');
+      ctx.quitApp();
     },
 
     // 音乐模式切换（切句参数重建，不重载模型）

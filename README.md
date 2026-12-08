@@ -64,16 +64,22 @@ npm start
 ```
 native/audiocap.cpp      原生助手：窗口枚举 + 进程级音频捕获 + DWM 圆角
 native/screengrab.cpp    原生助手：只抓窗口背后那一小块屏幕（GDI，降到 1/4 分辨率）
-electron/main.js         主进程：启动、托盘、IPC 入口、窗口体系与形变调度
-electron/config.js       配置持久化（userData/config.json，API Key 走 safeStorage）
-electron/audio.js        窗口枚举 + 进程级音频捕获的封装
+electron/main.js         主进程入口：启动、托盘、IPC 通道、把下面三块接起来
+electron/panel-window.js 面板窗口：创建、展开收起形变、边缘触发、背景抓屏供给
+electron/subtitle-window.js 字幕窗口：定位、样式、自绘玻璃的抓屏供给、淡出
+electron/pipeline.js     识别管线：音频捕获 → VAD/识别进程 → 翻译 → 推字幕
 electron/asr-worker.js   独立进程跑 VAD + SenseVoice（不阻塞界面）
 electron/translate.js    DeepSeek / OpenAI 兼容翻译（含 SSE 流式）
+electron/audio.js        窗口枚举 + 进程级音频捕获的封装
+electron/config.js       配置持久化（userData/config.json，API Key 走 safeStorage）
+electron/constants.js    所有共享数值（尺寸、帧率、模糊上限、VAD 参数…）
+electron/flags.js        运行时开关（--demo / SUB_CAPTURABLE / --demo-asr）
 electron/models.js       模型定位与下载
 electron/glass.js        只负责给窗口设 DWM 圆角（毛玻璃已改自绘）
 electron/bgfeed.js       背景快照供给：喂 cfg、起进程、给出帧文件路径
-electron/preload-panel.js     面板预加载：暴露 window.api
-electron/preload-subtitle.js  字幕预加载：暴露 window.sub
+electron/preload-panel.js     面板预加载：暴露 window.api / window.LIMITS
+electron/preload-subtitle.js  字幕预加载：暴露 window.sub / window.LIMITS
+renderer/common/glass.js      两个页面共用的自绘毛玻璃绘制
 renderer/panel           展开面板（音频来源下拉、语言、样式、设置、毛玻璃层）
 renderer/subtitle        字幕层（自适应尺寸、穿透/拖动/流式宽度冻结）
 scripts/start.js         启动器（清掉 ELECTRON_RUN_AS_NODE 再拉起 Electron）
