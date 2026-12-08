@@ -25,60 +25,16 @@ let hovered = false;
 let morphActive = false;
 
 // ---------------------------------------------------------------- 自绘毛玻璃
+// 绘制本身在 renderer/common/glass.js（和字幕条共用一份），这里只管面板特有的部分：
+// 收起时同一张图居中裁出中间一段，所以还要跟着窗口宽度调横向偏移。
 
-let bgTimer = 0;
-let bgSeq = 0;
+const bgLayer = createGlassLayer({ canvas: $('#bgl'), protocol: 'bgframe', interval: 95 });
 let feedW = 468; // 基准矩形宽（= 完全展开宽度），收起时同一张图居中裁出中间一段
 let feedCssW = 540; // 背景图在页面上的实际显示宽度（含左右留边）
-let BLUR = 10; // 模糊半径 px，滑块可调 0–48
-let TINT = 0.1; // 白色叠加比例，滑块可调 0–60%
 
 // 毛玻璃两个旋钮：白度直接改 CSS 变量，模糊改完要重新跑一遍 canvas 模糊
 function applyGlassVars(blur, tint) {
-  const b = Math.max(0, Math.min(48, Math.round(Number(blur) || 0)));
-  const t = Math.max(0, Math.min(1, Number(tint)));
-  const t2 = Number.isFinite(t) ? t : 0.1;
-  document.documentElement.style.setProperty('--tint', String(t2));
-  TINT = t2;
-  if (b !== BLUR) {
-    BLUR = b;
-    paintFrame();
-  }
-}
-
-// 快照本身就是 1/4 降采样的，所以模糊放在低分辨率上做：半径按比例换算回源图尺寸，
-// 视觉完全一样，但只 blur 1/16 的像素 —— 直接对 540×576 用 CSS blur(10px)
-// 首次光栅化要 ~130ms，这里不到 1ms。
-const bgsrc = new Image(); // 只负责解码，不上屏
-bgsrc.addEventListener('load', paintFrame);
-
-function paintFrame() {
-  const c = $('#bgl');
-  if (!bgsrc.naturalWidth) return;
-  if (c.width !== bgsrc.naturalWidth || c.height !== bgsrc.naturalHeight) {
-    c.width = bgsrc.naturalWidth;
-    c.height = bgsrc.naturalHeight;
-  }
-  const g = c.getContext('2d');
-  const k = feedCssW > 0 ? bgsrc.naturalWidth / feedCssW : 0.25;
-  g.filter = `blur(${(BLUR * k).toFixed(2)}px) saturate(1.08)`;
-  g.drawImage(bgsrc, 0, 0);
-}
-
-function loadFrame() {
-  bgsrc.src = 'bgframe://f/' + bgSeq++;
-}
-
-function startBgFrames() {
-  if (bgTimer) return;
-  loadFrame();
-  bgTimer = setInterval(loadFrame, 95);
-}
-
-function stopBgFrames() {
-  if (!bgTimer) return;
-  clearInterval(bgTimer);
-  bgTimer = 0;
+  bgLayer.setBlurTint(blur, tint);
 }
 
 // 窗口左右是对称展开的，所以背景图只需要横向跟着挪一半的差值。
@@ -92,18 +48,15 @@ function syncBx(w) {
 
 // 动画开始前保证手里已经有一张糊图，否则第一帧是透明的（就是“先透明再突变”的来源）
 function ensureFrame() {
-  if (bgsrc.complete && bgsrc.naturalWidth) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      bgsrc.removeEventListener('load', done);
-      bgsrc.removeEventListener('error', done);
-      resolve();
-    };
-    bgsrc.addEventListener('load', done);
-    bgsrc.addEventListener('error', done);
-    loadFrame();
-    setTimeout(done, 120);
-  });
+  return bgLayer.ensureFrame();
+}
+
+function startBgFrames() {
+  bgLayer.start();
+}
+
+function stopBgFrames() {
+  bgLayer.stop();
 }
 
 function setGlass(on) {
@@ -616,6 +569,7 @@ api.onBgPad((p) => {
   feedCssW = p.w + p.l + p.r;
   s.setProperty('--feed-w', feedCssW + 'px');
   s.setProperty('--feed-h', p.h + p.t + p.b + 'px');
+  bgLayer.setGeometry(feedCssW);
   syncBx();
 });
 // 主进程判定「鼠标贴到屏幕最上边」之后通知过来：收起态靠它开关悬停毛玻璃

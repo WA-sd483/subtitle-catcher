@@ -7,55 +7,19 @@ let style = { fontSize: 34, maxLines: 2, clickThrough: true };
 let lastText = '';
 
 // ---------------------------------------------------------------- 自绘玻璃
-// 和面板同一套做法：抓屏（1/4 降采样）→ canvas 里按低分辨率做高斯模糊 →
-// 放大贴回去，最后盖一层白色 tint。模糊半径和白度跟着面板滑块走。
+// 和面板同一套做法，绘制在 renderer/common/glass.js 里（两边共用一份）：
+// 抓屏（1/4 降采样）→ canvas 里按低分辨率做高斯模糊 → 放大贴回去，最后盖一层白色 tint。
+// 模糊半径和白度跟着面板滑块走。这里只管字幕条特有的几何（抓屏外扩量）。
 
-let BLUR = 10; // px，面板滑块可调 0–48
-let TINT = 0.1; // 白色叠加，0–1
+const bgLayer = createGlassLayer({ canvas: cvs, protocol: 'subbg', interval: 150 });
 let feedCssW = 0; // 背景图在页面上的显示宽度（窗口宽 + 左右外扩）
 let padL = 0;
 let padT = 0;
-let glassOn = false;
-let bgTimer = 0;
-let bgSeq = 0;
-
-const bgsrc = new Image(); // 只负责解码，不上屏
-bgsrc.addEventListener('load', paintFrame);
-
-function paintFrame() {
-  if (!bgsrc.naturalWidth) return;
-  if (cvs.width !== bgsrc.naturalWidth || cvs.height !== bgsrc.naturalHeight) {
-    cvs.width = bgsrc.naturalWidth;
-    cvs.height = bgsrc.naturalHeight;
-  }
-  const g = cvs.getContext('2d');
-  // 源图已经是 1/4 降采样的，模糊半径要按比例换算回源图尺寸
-  const k = feedCssW > 0 ? bgsrc.naturalWidth / feedCssW : 0.25;
-  g.filter = `blur(${(BLUR * k).toFixed(2)}px) saturate(1.08)`;
-  g.drawImage(bgsrc, 0, 0);
-}
-
-function loadFrame() {
-  bgsrc.src = 'subbg://f/' + bgSeq++;
-}
-
-function startFrames() {
-  if (bgTimer) return;
-  loadFrame();
-  bgTimer = setInterval(loadFrame, 150);
-}
-
-function stopFrames() {
-  if (!bgTimer) return;
-  clearInterval(bgTimer);
-  bgTimer = 0;
-}
 
 function setGlass(on) {
-  glassOn = !!on;
-  document.body.classList.toggle('glass-on', glassOn);
-  if (glassOn) startFrames();
-  else stopFrames();
+  document.body.classList.toggle('glass-on', !!on);
+  if (on) bgLayer.start();
+  else bgLayer.stop();
 }
 
 // 抓屏矩形跟着窗口走：窗口多宽多高、四周各外扩了多少
@@ -68,19 +32,12 @@ function onPad(d) {
   cvs.style.top = -padT + 'px';
   cvs.style.width = feedCssW + 'px';
   cvs.style.height = d.h + padT + (d.b || 0) + 'px';
-  // 外扩量变了说明窗口几何也变了，重新算一次模糊（半径换算依赖 feedCssW）
-  if (bgsrc.naturalWidth) paintFrame();
+  // 外扩量变了说明窗口几何也变了，模糊半径的换算（依赖 feedCssW）要重算
+  bgLayer.setGeometry(feedCssW);
 }
 
 function applyGlassVars(blur, tint) {
-  const b = Math.max(0, Math.min(48, Math.round(Number(blur) || 0)));
-  const t = Number(tint);
-  TINT = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0.1;
-  document.documentElement.style.setProperty('--tint', String(TINT));
-  if (b !== BLUR) {
-    BLUR = b;
-    paintFrame();
-  }
+  bgLayer.setBlurTint(blur, tint);
 }
 
 // ---------------------------------------------------------------- 排版
