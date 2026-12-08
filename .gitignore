@@ -13,3 +13,7 @@ native/*.ilk
 test/shots/
 test/*.raw
 test/shot.log
+
+# docs/ 里只保留 README 引用的那张图，其余都是 --demo-* 跑出来的截图
+docs/*.png
+!docs/screenshot-subtitle.png
