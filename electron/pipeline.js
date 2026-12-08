@@ -10,6 +10,7 @@ const config = require('./config');
 const { pickTopWindow, AudioCapture } = require('./audio');
 const { translateStream, SRC_MAP } = require('./translate');
 const models = require('./models');
+const { splitSentences } = require('./split');
 const sub = require('./subtitle-window');
 const C = require('./constants');
 
@@ -157,17 +158,6 @@ function translatePartial(text, lang) {
       if (r.ok) sub.show(r.text, { mode: 'dst' });
     })
     .catch(() => {});
-}
-
-// 一段识别结果可能塞了好几句（连续说话时 VAD 攒到上限才切），
-// 按标点切成单句，一句一条字幕 —— 这样才「按句子断句输出」。
-// 不切逗号：逗号切开会让字幕碎成半句半句的，读起来更累。
-function splitSentences(text) {
-  const raw = String(text || '').match(/[^。．.!?！？；;\n]+[。．.!?！？；;]?/g) || [];
-  const out = raw
-    .map((s) => s.trim())
-    .filter((s) => s && /[^\s.。,，、·—~～"']/.test(s)); // 纯标点丢掉
-  return out.length ? out : [text.trim()];
 }
 
 function handleSegment(seg) {

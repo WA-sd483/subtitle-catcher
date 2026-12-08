@@ -93,9 +93,17 @@ function centerOf(w) {
   return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
 }
 
+// 字幕所在的显示器：定位和「最大宽度」都必须用同一块屏算，
+// 否则多屏 + 缩放不一致时会出现「拖到副屏后位置跳一下」。
+// 窗口还没建出来时退回主屏。
+function displayForSubtitle() {
+  if (win && !win.isDestroyed()) return screen.getDisplayNearestPoint(centerOf(win));
+  return screen.getPrimaryDisplay();
+}
+
 // 主进程要发给渲染层的样式包（含按屏幕算出的最大宽度）
 function styleOf(c) {
-  const d = screen.getPrimaryDisplay();
+  const d = displayForSubtitle();
   return {
     fontSize: c.fontSize,
     maxLines: c.maxLines,
@@ -144,7 +152,7 @@ function setInteractive(interactive) {
 function position(w, h) {
   if (!win || win.isDestroyed()) return;
   const c = config.get();
-  const d = screen.getPrimaryDisplay();
+  const d = displayForSubtitle();
   const maxW = Math.round(d.workArea.width * C.SUBTITLE.MAX_W_RATIO);
   const width = Math.max(180, Math.min(Math.round(w), maxW));
   const height = Math.max(C.SUBTITLE.MIN_H, Math.min(Math.round(h), C.SUBTITLE.MAX_H));

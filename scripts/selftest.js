@@ -49,6 +49,12 @@ const STEPS = [
     expect: [/\[subglass\] DOM .*"glassOpacity":"1"/],
   },
   {
+    flag: '--demo-settings',
+    name: '设置写入：白名单 + 范围钳制',
+    ms: 8000,
+    expect: [/\[settings\] 改之后 .*"fs":80/, /\[settings\] 改之后 .*"tint":1/, /\[config\] 忽略未知字段: nonsense/],
+  },
+  {
     flag: '--demo-worker',
     name: '识别进程崩溃后可重建',
     ms: 12000,

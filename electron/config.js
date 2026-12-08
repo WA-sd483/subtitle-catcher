@@ -85,9 +85,84 @@ function get(key) {
   return key ? c[key] : Object.assign({}, c);
 }
 
+// ---------------------------------------------------------------- 写入校验
+// 界面传来的 patch 直接合并太危险：字段名写错会悄悄写进配置（下次启动带着垃圾数据），
+// 数值越界（字号 5000、白度 3）会让窗口尺寸算出离谱的值。这里做白名单 + 范围钳制，
+// 未知字段直接丢掉并打一行日志。
+
+const LANGS = ['zh-Hans', 'zh-Hant', 'en', 'ja'];
+const PROVIDERS = ['deepseek', 'custom'];
+
+const num = (v, lo, hi) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : undefined;
+};
+const int = (v, lo, hi) => {
+  const n = num(v, lo, hi);
+  return n === undefined ? undefined : Math.round(n);
+};
+// 只接受真正的布尔（顺带容忍 0/1 和字符串），其他一律当无效输入丢掉
+const bool = (v) => {
+  if (typeof v === 'boolean') return v;
+  if (v === 1 || v === '1' || v === 'true') return true;
+  if (v === 0 || v === '0' || v === 'false') return false;
+  return undefined;
+};
+const str = (max) => (v) => (v == null ? '' : String(v).slice(0, max));
+
+const FIELDS = {
+  targetLang: (v) => (LANGS.includes(v) ? v : undefined),
+  fontSize: (v) => int(v, C.FONT.SIZE_MIN, C.FONT.SIZE_MAX),
+  maxLines: (v) => int(v, 1, 3),
+  glassBackground: bool,
+  clickThrough: bool,
+  musicMode: bool,
+  autoStart: bool,
+  subtitleOffsetY: (v) => int(v, 0, 4000),
+  subtitleXCenter: (v) => num(v, 0, 1),
+  glassBlur: (v) => int(v, 0, C.GLASS.BLUR_MAX),
+  glassTint: (v) => num(v, 0, C.GLASS.TINT_MAX),
+  provider: (v) => (PROVIDERS.includes(v) ? v : undefined),
+  deepseekKey: str(200),
+  deepseekModel: str(120),
+  customKey: str(200),
+  customBaseUrl: str(400),
+  customModel: str(120),
+  // 音频源：null = 自动选择；否则只保留认得的字段
+  source: (v) => {
+    if (v == null) return null;
+    if (typeof v !== 'object') return undefined;
+    const pid = Number(v.pid);
+    if (!Number.isFinite(pid) || pid <= 0) return undefined;
+    return {
+      pid,
+      hwnd: Number(v.hwnd) || 0,
+      title: String(v.title || '').slice(0, 200),
+      exe: String(v.exe || '').slice(0, 200),
+      path: String(v.path || '').slice(0, 400),
+      ...(v.auto ? { auto: true } : {}),
+    };
+  },
+};
+
+function sanitize(patch) {
+  const out = {};
+  if (!patch || typeof patch !== 'object') return out;
+  for (const k of Object.keys(patch)) {
+    const f = FIELDS[k];
+    if (!f) {
+      console.warn('[config] 忽略未知字段:', k);
+      continue;
+    }
+    const v = f(patch[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
 function set(patch) {
   const c = load();
-  Object.assign(c, patch);
+  Object.assign(c, sanitize(patch));
   save();
   return Object.assign({}, c);
 }

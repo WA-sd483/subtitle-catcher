@@ -187,6 +187,10 @@ function install(ctx) {
     '--demo-shot': async () => {
       await wait(3000);
       const w = ctx.panelWin;
+      // 自检会改字号/质感滑块，跑完要还原，别把这些测试值留在用户配置里
+      const before = JSON.parse(
+        await js(w, 'api.hello().then((s) => JSON.stringify({fs: s.settings.fontSize, blur: s.settings.glassBlur, tint: s.settings.glassTint}))')
+      );
       await shot(w, 'panel-capture.png');
       // 收起后鼠标移开：这里必须完全没有玻璃
       ctx.setExpanded(false);
@@ -223,6 +227,11 @@ function install(ctx) {
       ctx.showSubtitle('字号 24 的示例字幕：黑字白描边。', { mode: 'dst', final: true });
       await wait(500);
       await shot(ctx.subWin, 'sub-size-24.png');
+      // 还原滑块（也还原字幕字号，免得下次启动还是 24px）
+      await js(
+        w,
+        `api.setSetting({fontSize: ${before.fs}, glassBlur: ${before.blur}, glassTint: ${before.tint}})`
+      );
       // 第二轮：确认首次展开的顿挫是不是一次性的
       await wait(300);
       ctx.setExpanded(true);
@@ -405,6 +414,28 @@ function install(ctx) {
       await wait(2500);
       console.log('[quit] 销毁窗口并退出');
       ctx.quitApp();
+    },
+
+    // 设置写入的字段白名单与范围钳制（越界值要被夹住，未知字段要被丢掉）
+    '--demo-settings': async () => {
+      await wait(3000);
+      const w = ctx.panelWin;
+      const read = () =>
+        js(w, 'api.hello().then((s) => JSON.stringify({fs: s.settings.fontSize, tint: s.settings.glassTint, lang: s.settings.targetLang}))');
+      const before = JSON.parse(await read());
+      console.log('[settings] 改之前', JSON.stringify(before));
+      // 字号 999、白度 5、语言乱写、外加一个不存在的字段
+      await js(w, "api.setSetting({fontSize: 999, glassTint: 5, targetLang: 'xx', nonsense: 1})");
+      await wait(300);
+      const after = JSON.parse(await read());
+      console.log('[settings] 改之后', JSON.stringify(after), '(应 fs=80 tint=1 lang 不变)');
+      // 还原，别把测试值留在真实配置里
+      await js(
+        w,
+        `api.setSetting({fontSize: ${before.fs}, glassTint: ${before.tint}, targetLang: '${before.lang}'})`
+      );
+      await wait(300);
+      console.log('[settings] 已还原', await read());
     },
 
     // 音乐模式切换（切句参数重建，不重载模型）

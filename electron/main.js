@@ -31,7 +31,10 @@ function createTray() {
   const iconPath = path.join(__dirname, '..', 'assets', 'tray.png');
   let img = nativeImage.createFromPath(iconPath);
   if (img.isEmpty()) img = nativeImage.createEmpty();
-  tray = new Tray(img.resize({ width: 16, height: 16 }));
+  // 托盘图标按系统缩放比例出图：写死 16×16 在 150% 缩放下会被系统拉伸成一团糊
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  const side = Math.max(16, Math.round(16 * scale));
+  tray = new Tray(img.resize({ width: side, height: side }));
   tray.setToolTip('字幕');
   rebuildTrayMenu();
   tray.on('click', () => {

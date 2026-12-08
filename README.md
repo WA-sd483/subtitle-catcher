@@ -109,13 +109,14 @@ test/                    需要单独跑的验证脚本（抓音、识别、翻�
 ## 开发自检
 
 ```bash
-npm test                        # 翻译层单测（本地假接口，不需要 Key，纯 Node）
-npm run selftest                # 一键跑 7 条界面/管线自检，逐条判定通过与否（约 1 分钟）
+npm test                        # 翻译层 + 切句规则单测（纯 Node，不需要 Key）
+npm run selftest                # 一键跑 8 条界面/管线自检，逐条判定通过与否（约 1 分半）
 npm run selftest -- --demo-fade # 只跑其中一条
 ```
 
 `selftest` 覆盖：字幕淡出、流式宽度冻结、收起态边缘触发、形变帧率、排版审计、
-字幕自绘玻璃、识别进程崩溃后重建。它们跑的就是 `scripts/demo.js` 里对应的 `--demo-*`。
+字幕自绘玻璃、设置写入的字段白名单与钳制、识别进程崩溃后重建。
+它们跑的就是 `scripts/demo.js` 里对应的 `--demo-*`。
 
 需要真实音频源的几条（要有一个正在出声的程序）：
 
@@ -142,6 +143,8 @@ node scripts/start.js --demo --demo-subglass  # 字幕条自绘玻璃：默认/�
 node scripts/start.js --demo --demo-fade      # 淡出：显示 → 静音 4.6s 清空 → 再显示 → 停止立刻清空
 node scripts/start.js --demo --demo-stream    # 流式逐字追加：打印每一步的宽高，验证宽度被钉住
 node scripts/start.js --demo --demo-worker    # 识别进程：ready 晚到不改状态 / 崩溃后能重建
+node scripts/start.js --demo --demo-settings  # 设置写入：越界值被夹住、未知字段被丢掉
+node scripts/start.js --demo --demo-quit      # 退出流程：窗口销毁 + 抓屏进程收尾，无残留进程
 ```
 
 面板相关的实验脚本（都要用 electron 跑）：
