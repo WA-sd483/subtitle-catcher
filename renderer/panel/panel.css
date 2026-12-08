@@ -1,0 +1,576 @@
+:root {
+  --ink: #14171b;
+  --ink2: #4b525b;
+  --ink3: #767d87;
+  --accent: #378add;
+  --accent-d: #2f74bf;
+  --accent-soft: rgba(55, 138, 221, 0.13);
+  --card: rgba(255, 255, 255, 0.55);
+  --card-b: rgba(255, 255, 255, 0.85);
+  --line: rgba(0, 0, 0, 0.07);
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+/* ---------------- 连续曲率 ----------------
+   圆角与直线相接处不再是圆弧（那里曲率会突变），改成 squircle。
+   只挂矩形圆角元素；正圆的（小圆点、开关手柄、滑块拇指）不能挂。 */
+#glass,
+.src,
+.srcmenu,
+.mrow,
+.icon-btn,
+.appicon,
+.chip,
+.seg,
+.seg button,
+.row,
+input,
+.btn,
+.primary,
+.banner {
+  corner-shape: squircle;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+body { position: relative; }
+
+/* 预热期间几乎不可见，只是让 Chromium 先把内容（含那层高斯模糊）光栅化一遍。
+   注意不能写 opacity: 0 —— 那样合成器会跳过整个子树，等于白预热。 */
+body.warmup { opacity: 0.01; }
+
+/* 形变进度 0~1（由渲染层 rAF 逐帧写入）：箭头淡出/淡入、内容淡入/淡出都跟着它走，
+   保证和窗口尺寸严格同步，不会各跑各的。 */
+:root { --me: 0; }
+
+/* ---------------- 自绘毛玻璃层 ----------------
+   背景快照（截屏回填）→ 高斯模糊 → 白色叠加。
+   窗口本身是完全透明的，圆角只在这一层上裁。
+   上边贴屏幕顶，所以只有下面两个角有弧度。 */
+
+#glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: none;
+  overflow: hidden;
+  border-radius: 0 0 16px 16px;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+}
+body.glass-on #glass { display: block; }
+/* 收起态：窗口只有 38px 高，两个下角跟着收窄 */
+body.collapsed #glass { border-radius: 0 0 15px 15px; }
+
+/* 背景图按「完全展开」时的像素尺寸铺好，窗口变小时只是把同一张图多裁掉一些。
+   形变过程中只改 --bx（transform，走合成），所以背景从头到尾都是糊的。
+   模糊在 canvas 里按源图分辨率做完了，这里只负责拉伸上屏（4 倍放大本身也是柔化）。 */
+#bgl {
+  position: absolute;
+  left: calc(-1 * var(--pad-l, 36px));
+  top: calc(-1 * var(--pad-t, 0px));
+  width: var(--feed-w, 540px);
+  height: var(--feed-h, 600px);
+  display: block;
+  transform: translateX(var(--bx, 0px));
+  will-change: transform;
+}
+
+#tint {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, var(--tint, 0.1));
+}
+
+/* ---------------- 收起态 ----------------
+   高度和收起窗口同高（38px）并固定贴顶：展开动画中箭头就停在这个位置淡出，
+   不会跟着窗口变高往下飘。 */
+
+#bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 38px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: rgba(58, 63, 71, 0.55);
+  opacity: calc(1 - var(--me));
+  z-index: 2;
+  transition: color 0.18s ease;
+}
+body.collapsed #bar,
+body.morphing #bar { display: flex; }
+#bar:hover { color: #1f2329; }
+/* 收起态的箭头常常压在深色画面上（背后是真实桌面），所以给一圈白色微光保底，
+   浅色背景上看不出来，深色背景上能读清楚 */
+#bar svg {
+  transition: transform 0.18s ease;
+  filter: drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.45));
+}
+#bar:hover svg { transform: translateY(1px); }
+
+/* ---------------- 展开面板 ----------------
+   固定 468 宽、居中、高度跟窗口走：形变过程中内容被两侧和底部裁掉，
+   看起来就是“从横条往上长出来”，而不是内容被挤变形。 */
+
+#panel {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 468px;
+  height: 100%;
+  z-index: 1;
+  /* 收起时也要保持排版（只是看不见），否则量不到内容高度，
+     首次展开会先撑满再回缩，视觉上是一次多余的跳动 */
+  display: flex;
+  visibility: hidden;
+  opacity: var(--me);
+  flex-direction: column;
+}
+body.expanded #panel,
+body.collapsing #panel {
+  visibility: visible;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 12px 9px 18px;
+  flex: none;
+}
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink3);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.brand .dot.live { background: #34c759; box-shadow: 0 0 0 3px rgba(52, 199, 89, 0.18); animation: pulse 1.8s ease-in-out infinite; }
+.brand .dot.err { background: #ff3b30; box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.16); }
+@keyframes pulse {
+  50% { box-shadow: 0 0 0 5px rgba(52, 199, 89, 0.05); }
+}
+.brand .ttl { font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+.hstat {
+  flex: 1;
+  text-align: right;
+  font-size: 13px;
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hstat.err { color: #d0342c; }
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink2);
+  cursor: pointer;
+  transition: background 0.15s;
+  flex: none;
+}
+.icon-btn:hover { background: rgba(0, 0, 0, 0.06); }
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 18px 8px;
+}
+.body::-webkit-scrollbar { width: 8px; }
+.body::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.14); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
+.body::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.24); background-clip: content-box; }
+
+section { margin-bottom: 13px; }
+
+.label {
+  font-size: 13px;
+  color: var(--ink2);
+  margin-bottom: 6px;
+  letter-spacing: 0.01em;
+}
+.label.mt { margin-top: 12px; }
+.hint { font-size: 12.5px; color: var(--ink3); line-height: 1.55; margin-top: 3px; }
+
+/* 来源卡片：整块就是下拉入口 */
+.src {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 0.5px solid var(--card-b);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.src:hover { background: rgba(255, 255, 255, 0.78); }
+.src.open { background: #fff; border-color: rgba(55, 138, 221, 0.45); }
+.src .chev { flex: none; color: var(--ink3); transition: transform 0.16s ease; }
+.src.open .chev { transform: rotate(180deg); }
+.appicon { width: 20px; height: 20px; border-radius: 4px; flex: none; }
+.appicon[hidden] { display: none; }
+.src-txt { flex: 1; min-width: 0; }
+.src-title {
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.src-sub {
+  font-size: 12.5px;
+  color: var(--ink3);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 来源下拉：跟着流排布（不是浮层），这样面板会自动变高，不会被窗口底边裁掉 */
+.srcmenu {
+  margin-top: 6px;
+  background: rgba(252, 253, 254, 0.985);
+  border: 0.5px solid rgba(255, 255, 255, 0.95);
+  border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+.menu-list {
+  max-height: 212px;
+  overflow-y: auto;
+  padding: 5px;
+}
+.menu-list::-webkit-scrollbar { width: 8px; }
+.menu-list::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.14); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
+.mrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.mrow:hover { background: rgba(55, 138, 221, 0.1); }
+.mrow.cur { background: rgba(55, 138, 221, 0.15); }
+.mtxt { flex: 1; min-width: 0; }
+.mtitle {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msub {
+  font-size: 12.5px;
+  color: var(--ink3);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mtag {
+  flex: none;
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ink3);
+}
+.mcheck { flex: none; width: 14px; color: var(--accent); }
+.msep { height: 0.5px; background: rgba(0, 0, 0, 0.08); margin: 4px 8px; }
+.mempty { padding: 14px 10px; text-align: center; font-size: 13.5px; color: var(--ink3); }
+
+/* 语言 chips */
+.chips { display: flex; gap: 7px; flex-wrap: wrap; }
+.chip {
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.42);
+  border: 0.5px solid rgba(255, 255, 255, 0.7);
+  color: var(--ink2);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.chip:hover { background: rgba(255, 255, 255, 0.72); color: var(--ink); }
+.chip.on {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(55, 138, 221, 0.26);
+}
+
+/* 分段控件 */
+.seg {
+  display: flex;
+  background: rgba(0, 0, 0, 0.055);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 2px;
+}
+.seg button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  padding: 7px 0;
+  font-size: 14px;
+  color: var(--ink2);
+  border-radius: 7px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--ink); }
+.seg button.on {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* 字号滑块 */
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.slider-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.slider-row input[type='range']::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.12);
+}
+.slider-row input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #fff;
+  border: 0.5px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  transition: transform 0.12s ease;
+}
+.slider-row input[type='range']:active::-webkit-slider-thumb { transform: scale(1.08); }
+.slider-row input[type='range']:focus { outline: none; }
+.sval {
+  flex: none;
+  min-width: 58px;
+  text-align: right;
+  font-size: 14px;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.sval b { font-weight: 600; color: var(--ink); }
+.sval i { font-style: normal; font-size: 12.5px; color: var(--ink3); margin-left: 2px; }
+
+/* 行 + 开关 */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 0.5px solid var(--card-b);
+  border-radius: 10px;
+}
+.row-txt { min-width: 0; }
+.switch {
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: rgba(0, 0, 0, 0.15);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s;
+  flex: none;
+}
+.switch span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+.switch.on { background: var(--accent); }
+.switch.on span { transform: translateX(18px); }
+
+/* ---------------- 贴玻璃的文字加白色描边 ----------------
+   白度定在 10% 之后，背后一旦是深色画面，深灰字会糊进背景里。
+   只给「身下直接是窗口背景」的文字加；卡片 / chips / 分段控件 / 下拉
+   本身有底板，对比够用，再加白边反而显得字发虚。 */
+.brand .ttl,
+.hstat,
+.label,
+.hint,
+.sval,
+.testout {
+  text-shadow:
+    0.5px 0 0 rgba(255, 255, 255, 0.9),
+    -0.5px 0 0 rgba(255, 255, 255, 0.9),
+    0 0.5px 0 rgba(255, 255, 255, 0.9),
+    0 -0.5px 0 rgba(255, 255, 255, 0.9),
+    0.5px 0.5px 0 rgba(255, 255, 255, 0.85),
+    -0.5px 0.5px 0 rgba(255, 255, 255, 0.85),
+    0.5px -0.5px 0 rgba(255, 255, 255, 0.85),
+    -0.5px -0.5px 0 rgba(255, 255, 255, 0.85),
+    0 0 2px rgba(255, 255, 255, 0.6);
+}
+/* 卡片里的那两行（字幕穿透）有自己的底板，撤掉 */
+.row .label,
+.row .hint {
+  text-shadow: none;
+}
+
+/* 输入 */
+.field { display: flex; gap: 8px; margin-top: 8px; }
+.field-col { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  font-size: 14px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.58);
+  border: 0.5px solid rgba(255, 255, 255, 0.8);
+  border-radius: 9px;
+  outline: none;
+  font-family: inherit;
+  transition: all 0.15s;
+  user-select: text;
+}
+input::placeholder { color: #a8aeb6; }
+input:focus { border-color: var(--accent); background: #fff; }
+
+/* 按钮 */
+.btn {
+  border: 0.5px solid transparent;
+  border-radius: 9px;
+  padding: 0 13px;
+  height: 36px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+  flex: none;
+}
+.btn.ghost {
+  background: rgba(255, 255, 255, 0.52);
+  border-color: rgba(0, 0, 0, 0.06);
+  color: var(--ink2);
+}
+.btn.ghost:hover { background: #fff; color: var(--ink); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-d); }
+.btn.sm { height: 31px; padding: 0 11px; font-size: 13.5px; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+.row-inline { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
+.row-inline.sp { justify-content: space-between; }
+.testout { font-size: 13px; color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.testout.ok { color: #1f8b3b; }
+.testout.err { color: #d0342c; }
+
+footer {
+  flex: none;
+  padding: 11px 18px 15px;
+  border-top: 0.5px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.primary {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+  letter-spacing: 0.02em;
+}
+.primary:hover { background: var(--accent-d); }
+.primary.stop { background: rgba(0, 0, 0, 0.72); }
+.primary.stop:hover { background: #000; }
+.primary:disabled { opacity: 0.6; cursor: default; }
+
+/* 与主按钮并排的方形停止键：细圆环包住四角小圆角的实心方块，两者不接触 */
+.stop-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.5px solid var(--card-b);
+  border-radius: 10px;
+  corner-shape: squircle;
+  background: var(--card);
+  color: var(--ink2);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, opacity 0.15s;
+}
+.stop-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.9); color: #d0342c; }
+.stop-btn:active:not(:disabled) { transform: scale(0.96); }
+.stop-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* 提示条 */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: rgba(255, 193, 7, 0.16);
+  border: 0.5px solid rgba(214, 158, 0, 0.3);
+  font-size: 13.5px;
+  color: #8a5a00;
+}
+.banner span { flex: 1; }

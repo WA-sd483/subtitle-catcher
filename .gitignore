@@ -1,0 +1,15 @@
+node_modules/
+models/
+dist/
+*.part
+
+# 原生助手的编译产物（npm run build:native 生成）
+native/obj/
+native/*.exe
+native/*.pdb
+native/*.ilk
+
+# 自检产物
+test/shots/
+test/*.raw
+test/shot.log

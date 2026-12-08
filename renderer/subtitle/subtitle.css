@@ -1,0 +1,114 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  cursor: default;
+}
+
+/* ---------------- 自绘毛玻璃 ----------------
+   窗口本身是透明的，这块 canvas 铺满窗口（含抓屏外扩的留边），
+   模糊在 canvas 里按「源图 1/4 分辨率」做，见 subtitle.js 的 paintFrame。 */
+#glass {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  corner-shape: squircle;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+/* 玻璃跟着字幕走：没有字幕（静音淡出 / 停止识别）时整块一起消失，
+   否则桌面上会留一层空的毛玻璃圆角矩形一直飘着。 */
+body.glass-on.show #glass { opacity: 1; }
+
+#bgl {
+  position: absolute;
+  display: block;
+  left: 0;
+  top: 0;
+}
+
+/* 白色叠加层：白度单独一层，改数值不用重跑模糊 */
+#tint {
+  position: fixed;
+  inset: 0;
+  border-radius: 14px;
+  corner-shape: squircle;
+  background: rgba(255, 255, 255, var(--tint, 0.1));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+body.glass-on.show #tint { opacity: 1; }
+
+#box {
+  width: max-content;
+  max-width: 900px;
+  flex: none;
+  padding: 10px 24px 13px;
+  border-radius: 14px;
+  /* 连续曲率：和窗口区域那边用同一套 squircle，圆角才算真的换了 */
+  corner-shape: squircle;
+  box-sizing: border-box;
+  transition: background 0.16s ease, opacity 0.2s ease, transform 0.2s ease;
+  opacity: 0;
+  transform: translateY(4px);
+  /* #glass / #tint 是 position:fixed，会盖在静态定位的兄弟节点上 —— 把文字提到最上层 */
+  position: relative;
+  z-index: 2;
+}
+
+body.show #box {
+  opacity: 1;
+  transform: none;
+}
+
+/* 流式输出期间把字幕条宽度钉住：译文一个字一个字加上来时，窗口不再每秒改十几次宽度。
+   宽度取「原文那句话」的宽度，译文在框里换行；定稿后再按译文长度收一次。 */
+body.frozen #box {
+  width: var(--frozen-w);
+  max-width: var(--frozen-w);
+}
+
+#text {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.32;
+  color: #000;
+  text-align: center;
+  letter-spacing: 0.01em;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  /* 白色描边：八个方向 + 一层柔光 */
+  text-shadow:
+    0.055em 0 0 #fff, -0.055em 0 0 #fff,
+    0 0.055em 0 #fff, 0 -0.055em 0 #fff,
+    0.04em 0.04em 0 #fff, -0.04em 0.04em 0 #fff,
+    0.04em -0.04em 0 #fff, -0.04em -0.04em 0 #fff,
+    0 0 0.1em #fff, 0 0 0.1em #fff;
+}
+
+body.interactive #box {
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+body.interactive #box:hover {
+  background: rgba(55, 138, 221, 0.16);
+}
+body.interactive #box:active {
+  cursor: grabbing;
+}

@@ -1,0 +1,21 @@
+{
+  "name": "subtitle-catcher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows 窗口级实时字幕：抓指定窗口的声音，本地识别，云端翻译，屏幕底部显示",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node scripts/start.js",
+    "dev": "node scripts/start.js --demo",
+    "build:native": "node scripts/build-native.js",
+    "icon": "node scripts/make-icon.js"
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.6.1"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "^2.0.3"
+  }
+}

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: bgframe:; style-src 'self' 'unsafe-inline';" />
+  <title>字幕</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body class="collapsed">
+  <!-- 自绘毛玻璃：背景快照 + 高斯模糊 + 白色叠加，圆角由 CSS 裁 -->
+  <div id="glass">
+    <canvas id="bgl"></canvas>
+    <div id="tint"></div>
+  </div>
+  <img id="bgsrc" alt="" hidden />
+
+  <!-- 收起态：两个上下紧贴的下箭头，顶点角 ~124°（“》”顺时针转 90° 的样子） -->
+  <div id="bar">
+    <svg viewBox="0 0 30 18" width="30" height="18" aria-hidden="true">
+      <path class="ch" d="M4.5 3 L15 8.6 L25.5 3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+      <path class="ch" d="M4.5 10.7 L15 16.3 L25.5 10.7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  </div>
+
+  <div id="panel">
+    <header>
+      <div class="brand"><span class="dot" id="dot"></span><span class="ttl">字幕</span></div>
+      <div class="hstat" id="hstat">未开始</div>
+      <button class="icon-btn" id="collapse" title="收起">
+        <svg viewBox="0 0 16 16" width="15" height="15"><path d="M3.6 9.8 L8 5.6 L12.4 9.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </header>
+
+    <div class="body">
+      <div id="banner" class="banner" hidden>
+        <span id="bannerText">缺少识别模型</span>
+        <button class="btn primary sm" id="downloadBtn">下载</button>
+      </div>
+
+      <section>
+        <div class="label">音频来源</div>
+        <div class="src" id="srcCard" role="button" tabindex="0">
+          <img id="srcIcon" class="appicon" alt="" hidden />
+          <div class="src-txt">
+            <div class="src-title" id="srcTitle">自动选择</div>
+          </div>
+          <svg class="chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M3.6 6.2 L8 10.4 L12.4 6.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="srcmenu" id="srcMenu" hidden>
+          <div class="menu-list" id="srcList"></div>
+        </div>
+      </section>
+
+      <section class="row">
+        <div class="row-txt">
+          <div class="label">音乐模式</div>
+        </div>
+        <div class="switch" id="swMusic" role="switch"><span></span></div>
+      </section>
+
+      <section>
+        <div class="label">翻译为</div>
+        <div class="chips" id="langs"></div>
+      </section>
+
+      <section>
+        <div class="label">字幕字号</div>
+        <div class="slider-row">
+          <input id="sizeRange" type="range" min="20" max="80" step="1" />
+          <span class="sval"><b id="sizeVal">34</b><i>px</i></span>
+        </div>
+        <div class="label mt">最多行数</div>
+        <div class="seg" id="linesSeg"></div>
+        <div class="label mt">字幕背景</div>
+        <div class="seg" id="bgSeg"></div>
+        <div class="label mt">背景模糊</div>
+        <div class="slider-row">
+          <input id="blurRange" type="range" min="0" max="48" step="1" />
+          <span class="sval"><b id="blurVal">10</b><i>px</i></span>
+        </div>
+        <div class="label mt">背景白度</div>
+        <div class="slider-row">
+          <input id="tintRange" type="range" min="0" max="60" step="1" />
+          <span class="sval"><b id="tintVal">10</b><i>%</i></span>
+        </div>
+      </section>
+
+      <section class="row">
+        <div class="row-txt">
+          <div class="label">字幕穿透</div>
+        </div>
+        <div class="switch" id="swThrough" role="switch"><span></span></div>
+      </section>
+
+      <section>
+        <div class="label">翻译服务</div>
+        <div class="seg" id="providerSeg"></div>
+        <div class="field">
+          <input id="keyInput" type="password" spellcheck="false" placeholder="API Key" />
+          <button class="btn ghost" id="saveKey">保存</button>
+        </div>
+        <div class="field-col" id="customExtra" hidden>
+          <input id="baseUrl" spellcheck="false" placeholder="接口地址，如 https://api.siliconflow.cn/v1" />
+          <input id="modelName" spellcheck="false" placeholder="模型名，如 Qwen/Qwen2.5-7B-Instruct" />
+        </div>
+      </section>
+    </div>
+
+    <footer>
+      <button class="primary" id="mainBtn">开始识别</button>
+      <button class="stop-btn" id="stopBtn" title="停止识别" aria-label="停止识别" disabled>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.1" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <rect x="8.7" y="8.7" width="6.6" height="6.6" rx="1.3" fill="currentColor" />
+        </svg>
+      </button>
+    </footer>
+  </div>
+
+  <script src="panel.js"></script>
+</body>
+</html>
